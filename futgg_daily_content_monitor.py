@@ -298,6 +298,10 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
         group_rewards = item.get("group_rewards") or []
         sub_objs = item.get("sub_objectives") or []
 
+        # EA 官方常驻英文电竞赛事目标（如 FC Pro Open Cup / Top 500）本身无官方中文翻译，不阻塞整批中文发布
+        if re.search(r"FC\s*Pro\s*Open|Top\s*500|eChampions\s*League", name, re.I):
+            return True, []
+
         if is_untranslated_english(name):
             reasons.append(f"目标组名未中文化: {name[:36]}")
         if desc and is_untranslated_english(desc):
@@ -507,7 +511,8 @@ EXTRACT_SBC_DETAIL_JS = r"""
   const textLines = (el) => (el ? (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean) : []);
 
   const h1 = main.querySelector('h1');
-  const name = h1 ? h1.innerText.trim() : '';
+  const cleanTitle = (s) => (s || '').replace(/\s*[-–—]\s*(?:《)?EA\s*SPORTS\s*FC\s*\d+(?:》.*)?$/i, '').replace(/\s*-\s*FUT\.GG$/i, '').trim();
+  const name = cleanTitle(h1 ? h1.innerText : '');
 
   // 官方 SBC 图标或球员卡面
   let iconUrl = '';
@@ -646,7 +651,8 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 () => {
   const main = document.querySelector('main') || document.body;
   const h1 = main.querySelector('h1');
-  const name = h1 ? h1.innerText.trim() : '';
+  const cleanTitle = (s) => (s || '').replace(/\s*[-–—]\s*(?:《)?EA\s*SPORTS\s*FC\s*\d+(?:》.*)?$/i, '').replace(/\s*-\s*FUT\.GG$/i, '').trim();
+  const name = cleanTitle(h1 ? h1.innerText : '');
 
   let iconUrl = '';
   const heroImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
@@ -752,7 +758,8 @@ EXTRACT_EVO_DETAIL_JS = r"""
 () => {
   const main = document.querySelector('main') || document.body;
   const h1 = main.querySelector('h1');
-  const name = h1 ? h1.innerText.trim() : '';
+  const cleanTitle = (s) => (s || '').replace(/\s*[-–—]\s*(?:《)?EA\s*SPORTS\s*FC\s*\d+(?:》.*)?$/i, '').replace(/\s*-\s*FUT\.GG$/i, '').trim();
+  const name = cleanTitle(h1 ? h1.innerText : '');
 
   let description = '';
   if (h1 && h1.parentElement) {
@@ -823,17 +830,19 @@ EXTRACT_EVO_DETAIL_JS = r"""
 
   const seenUpg = new Set();
 
-  // 1. 比赛风格图标项
+  // 1. 比赛风格图标项（兼容官方 CDN 路径与 alt/svg 图标）
   Array.from(upgSection.querySelectorAll('img')).forEach((img) => {
     const src = img.currentSrc || img.src || '';
     const alt = (img.alt || '').trim();
     if (!src) return;
-    if (/playstyle/i.test(src) || /playstyle/i.test(img.className || '')) {
+    const r = img.getBoundingClientRect();
+    const isIconSize = (r.width >= 12 && r.width <= 48 && r.height >= 12 && r.height <= 48) || /playstyle/i.test(src);
+    if (/playstyle/i.test(src) || /playstyle/i.test(img.className || '') || (isIconSize && alt && !/logo|avatar|flag|club|league|nation/i.test(src))) {
       const container = img.closest('div, span, li, a') || img.parentElement;
       const rawTxt = (container?.innerText || alt || '').replace(/\s+/g, ' ').trim();
-      const isPlus = /plus|\+/i.test(src) || /\+/.test(rawTxt);
-      const capM = rawTxt.match(/(?:上限|Max\.?)\s*(\d+)/i);
-      const label = alt || rawTxt.replace(/(?:上限|Max\.?)\s*\d+/gi, '').trim();
+      const isPlus = /plus|\+/i.test(src) || /\+/.test(rawTxt) || /plus/i.test(alt);
+      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
+      const label = (alt || rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '')).trim();
       const key = `ps|${isPlus}|${label}`;
       if (label && !seenUpg.has(key)) {
         seenUpg.add(key);
@@ -848,20 +857,21 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   });
 
-  // 2. 属性/总评/花式/逆足增量项
+  // 2. 属性/总评/花式/逆足增量项（兼容 FUT.GG 实际格式：OVR+2 88 / 沉着+3 86 / SM+1 4）
   Array.from(upgSection.querySelectorAll('li, div, span')).forEach((el) => {
-    if (el.children.length > 4) return;
+    if (el.children.length > 5) return;
     const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
     if (!t || t.length > 48 || !/\+\d+/.test(t)) return;
-    const m = t.match(/^(.+?)\s*(\+\d+★?)\s*(?:(?:上限|Max\.?|≤)\s*(\d+★?))?$/i);
+    const m = t.match(/^([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9\s]{0,18}?)\s*(\+\d+★?)(?:\s*(?:上限|Max\.?|≤)?\s*(\d+★?))?$/i);
     if (!m) return;
     const label = m[1].trim();
     const delta = m[2].trim();
     const cap = (m[3] || '').trim();
+    if (!label || label.length > 18 || /^\d+$/.test(label)) return;
     const key = `stat|${label}|${delta}|${cap}`;
-    if (label && label.length <= 20 && !seenUpg.has(key)) {
+    if (!seenUpg.has(key)) {
       seenUpg.add(key);
-      const isPrimary = /^(总评|OVR|速度|射门|传球|盘带|防守|身体|花式|逆足)/i.test(label);
+      const isPrimary = /^(总评|OVR|速度|射门|传球|盘带|防守|身体|花式|逆足|PAC|SHO|PAS|DRI|DEF|PHY|SM|WF)$/i.test(label);
       upgrades.push({
         kind: isPrimary ? 'primary' : 'stat',
         label,
@@ -871,6 +881,24 @@ EXTRACT_EVO_DETAIL_JS = r"""
       });
     }
   });
+
+  // 3. 兜底提取纯文本行中的增量（防止 FUT.GG 使用扁平文本节点）
+  if (upgrades.length === 0) {
+    const upgLines = (upgSection.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    for (const line of upgLines) {
+      const m = line.match(/^([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9\s]{0,18}?)\s*(\+\d+★?)(?:\s*(?:上限|Max\.?|≤)?\s*(\d+★?))?$/i);
+      if (!m) continue;
+      const label = m[1].trim();
+      const delta = m[2].trim();
+      const cap = (m[3] || '').trim();
+      const key = `stat|${label}|${delta}|${cap}`;
+      if (!seenUpg.has(key)) {
+        seenUpg.add(key);
+        const isPrimary = /^(总评|OVR|速度|射门|传球|盘带|防守|身体|花式|逆足|PAC|SHO|PAS|DRI|DEF|PHY|SM|WF)$/i.test(label);
+        upgrades.push({ kind: isPrimary ? 'primary' : 'stat', label, delta, cap, icon_url: '' });
+      }
+    }
+  }
 
   return {
     name,
@@ -1947,7 +1975,7 @@ def main() -> int:
                 browser.close()
 
         # 窗口结束（或单次巡检结束）仍未推送 -> 强制发送状态通知说明原因
-        if NOTIFY_ON_NO_DIFF and FORCE_TEST_COUNT == 0:
+        if NOTIFY_ON_NO_DIFF and (FORCE_TEST_COUNT == 0 or last_result['status'] == 'zh_pending'):
             uk_str = now_uk().strftime("%Y-%m-%d %H:%M %Z")
             bj_str = now_beijing().strftime("%Y-%m-%d %H:%M")
             win_label = window["name"] if window else "手动单次巡检"
