@@ -489,16 +489,40 @@ EXTRACT_WHATS_NEW_JS = r"""
 EXTRACT_PLAYSTYLES_DICT_JS = r"""
 () => {
   const map = {};
+  const addEntry = (key, name, src) => {
+    if (!key || !name) return;
+    const k = key.toLowerCase().trim();
+    if (k) map[k] = { name: name.trim(), src: src || '' };
+  };
+  const links = Array.from(document.querySelectorAll('a[href*="/playstyles/"]'));
+  for (const a of links) {
+    const href = a.getAttribute('href') || '';
+    const img = a.querySelector('img');
+    const src = img ? (img.currentSrc || img.src || '') : '';
+    const textName = (a.innerText || '').split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+    const alt = img ? (img.alt || '').trim() : '';
+    const name = textName || alt;
+    if (!name) continue;
+    const slugM = href.match(/\/playstyles\/([^/?#]+)/i);
+    if (slugM) addEntry(slugM[1], name, src);
+    if (src) {
+      const fileM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
+      if (fileM) addEntry(fileM[1], name, src);
+      const idM = src.match(/(\d+)(?:\.(?:png|webp|svg)|_)/i);
+      if (idM) addEntry(idM[1], name, src);
+    }
+    if (alt) addEntry(alt, name, src);
+    addEntry(name, name, src);
+  }
   const imgs = Array.from(document.querySelectorAll('img'));
   for (const img of imgs) {
     const src = img.currentSrc || img.src || '';
-    const alt = (img.alt || '').trim();
+    const alt = (img.alt || img.title || '').trim();
     if (!src || !alt) continue;
-    if (/playstyle/i.test(src) || /playstyle/i.test(img.closest('a')?.getAttribute('href') || '')) {
-      const m = src.match(/playstyle[^/]*\/([^/?#.]+)/i) || src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
-      const key = m ? m[1].toLowerCase() : alt.toLowerCase();
-      map[key] = { name: alt, src };
-      map[alt.toLowerCase()] = { name: alt, src };
+    if (/playstyle/i.test(src)) {
+      const fileM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
+      if (fileM) addEntry(fileM[1], alt, src);
+      addEntry(alt, alt, src);
     }
   }
   return map;
@@ -792,9 +816,15 @@ EXTRACT_EVO_DETAIL_JS = r"""
   // 有效期（剩余时间 + 到期日期）
   let unlockExpiry = '';
   let completeExpiry = '';
-  for (const line of lines.slice(0, 45)) {
-    if (!unlockExpiry && /(解锁|领取|Unlock)/i.test(line) && /(天|小时|202\d|\d{1,2}\/\d{1,2})/i.test(line)) {
+  for (let i = 0; i < Math.min(lines.length, 80); i++) {
+    const line = lines[i];
+    const nextLine = lines[i + 1] || '';
+    if (!unlockExpiry && /^(提交截止|解锁截止|解锁|领取|Unlock)$/i.test(line) && nextLine) {
+      unlockExpiry = nextLine;
+    } else if (!unlockExpiry && /(提交截止|解锁|领取|Unlock)/i.test(line) && /(天|小时|202\d|\d{1,2}\/\d{1,2})/i.test(line)) {
       unlockExpiry = line;
+    } else if (!completeExpiry && /^(到期|过期|Expires)$/i.test(line) && nextLine) {
+      completeExpiry = nextLine;
     } else if (!completeExpiry && /(到期|剩余|结束|Expires|Ends)/i.test(line) && line.length <= 48) {
       completeExpiry = line;
     }
@@ -830,32 +860,77 @@ EXTRACT_EVO_DETAIL_JS = r"""
 
   const seenUpg = new Set();
 
-  // 1. 比赛风格图标项（兼容官方 CDN 路径与 alt/svg 图标）
+  // 1. 比赛风格图标项（兼容空 alt、title/aria-label、a[href*="/playstyles/"] 以及纯图标进化如“严寒零度射门”）
   Array.from(upgSection.querySelectorAll('img')).forEach((img) => {
     const src = img.currentSrc || img.src || '';
-    const alt = (img.alt || '').trim();
-    if (!src) return;
+    if (!src || /logo|avatar|flag|club|league|nation|player|card/i.test(src)) return;
     const r = img.getBoundingClientRect();
-    const isIconSize = (r.width >= 12 && r.width <= 48 && r.height >= 12 && r.height <= 48) || /playstyle/i.test(src);
-    if (/playstyle/i.test(src) || /playstyle/i.test(img.className || '') || (isIconSize && alt && !/logo|avatar|flag|club|league|nation/i.test(src))) {
-      const container = img.closest('div, span, li, a') || img.parentElement;
-      const rawTxt = (container?.innerText || alt || '').replace(/\s+/g, ' ').trim();
-      const isPlus = /plus|\+/i.test(src) || /\+/.test(rawTxt) || /plus/i.test(alt);
-      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
-      const label = (alt || rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '')).trim();
-      const key = `ps|${isPlus}|${label}`;
+    const isPlaystyleSrc = /playstyle|trait/i.test(src) || /playstyle/i.test(img.className || '');
+    const isIconSize = (r.width >= 12 && r.width <= 52 && r.height >= 12 && r.height <= 52);
+    if (!isPlaystyleSrc && !isIconSize) return;
+
+    const container = img.closest('a, button, li, div, span') || img.parentElement;
+    const linkHref = (img.closest('a')?.getAttribute('href') || '');
+    const rawTxt = (container?.innerText || '').replace(/\s+/g, ' ').trim();
+    const attrLabel = (
+      img.alt ||
+      img.title ||
+      img.getAttribute('aria-label') ||
+      container?.getAttribute('title') ||
+      container?.getAttribute('aria-label') ||
+      container?.getAttribute('data-tooltip') ||
+      container?.getAttribute('data-tippy-content') ||
+      ''
+    ).trim();
+    const hrefSlugM = linkHref.match(/\/playstyles\/([^/?#]+)/i);
+    const fileStemM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
+    const fallbackKey = (hrefSlugM ? hrefSlugM[1] : (fileStemM ? fileStemM[1] : '')).trim();
+
+    const isPlus = /plus|\+|_p\b|gold/i.test(src) || /\+/.test(rawTxt) || /plus|\+/i.test(attrLabel) || /plus/i.test(linkHref);
+    const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
+    const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
+    const label = attrLabel || textLabel || fallbackKey;
+    const key = `ps|${isPlus}|${label}|${src}`;
+    if (label && !seenUpg.has(key)) {
+      seenUpg.add(key);
+      upgrades.push({
+        kind: isPlus ? 'ps_plus' : 'ps_base',
+        label,
+        raw_key: fallbackKey,
+        delta: '',
+        cap: capM ? capM[1] : '',
+        icon_url: src
+      });
+    }
+  });
+
+  // 1b. 兜底查找带 title/aria-label/playstyles 链接的 SVG 比赛风格图标
+  if (upgrades.length === 0) {
+    Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label]')).forEach((el) => {
+      if (!el.querySelector('svg, img')) return;
+      const href = el.getAttribute('href') || '';
+      const attrLabel = (el.getAttribute('title') || el.getAttribute('aria-label') || '').trim();
+      const rawTxt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!attrLabel && !href.includes('/playstyles/')) return;
+      if (/复制|分享|收藏|关闭|返回|提示|帮助/i.test(attrLabel)) return;
+      const slugM = href.match(/\/playstyles\/([^/?#]+)/i);
+      const label = attrLabel || (slugM ? slugM[1] : '');
+      const isPlus = /plus|\+/i.test(label + ' ' + href + ' ' + rawTxt);
+      const capM = rawTxt.match(/(\d+)\s*$/);
+      const key = `pssvg|${isPlus}|${label}`;
       if (label && !seenUpg.has(key)) {
         seenUpg.add(key);
         upgrades.push({
           kind: isPlus ? 'ps_plus' : 'ps_base',
           label,
+          raw_key: slugM ? slugM[1] : '',
           delta: '',
           cap: capM ? capM[1] : '',
-          icon_url: src
+          icon_url: ''
         });
       }
-    }
-  });
+    });
+  }
 
   // 2. 属性/总评/花式/逆足增量项（兼容 FUT.GG 实际格式：OVR+2 88 / 沉着+3 86 / SM+1 4）
   Array.from(upgSection.querySelectorAll('li, div, span')).forEach((el) => {
@@ -1033,16 +1108,31 @@ def scrape_detail_items(
             elif category == "evolutions":
                 for upg in detail.get("upgrades") or []:
                     if upg.get("kind") in ("ps_plus", "ps_base"):
-                        # 若 DOM 抓到英文比赛风格 alt，尝试通过官方 /zh-cn/playstyles/ 词典匹配官方简中名
+                        # 通过官方 /zh-cn/playstyles/ 词典将英文名 / slug / 文件名ID 还原为官方简中比赛风格名
                         lbl = (upg.get("label") or "").strip()
-                        if lbl and not has_cjk(lbl) and ps_dict:
-                            matched = ps_dict.get(lbl.lower())
-                            if not matched and upg.get("icon_url"):
+                        if ps_dict and (not has_cjk(lbl)):
+                            candidates = [
+                                lbl.lower(),
+                                re.sub(r"[\s_+\-]+plus$", "", lbl.lower()),
+                                (upg.get("raw_key") or "").lower(),
+                            ]
+                            if upg.get("icon_url"):
                                 m = re.search(r"/([^/?#.]+)\.(?:png|webp|svg)", upg["icon_url"], re.I)
                                 if m:
-                                    matched = ps_dict.get(m.group(1).lower())
+                                    stem = m.group(1).lower()
+                                    candidates.extend([stem, re.sub(r"(_plus|-plus|\+)$", "", stem)])
+                                id_m = re.search(r"(\d+)(?:\.(?:png|webp|svg)|_)", upg["icon_url"], re.I)
+                                if id_m:
+                                    candidates.append(id_m.group(1))
+                            matched = None
+                            for cand in candidates:
+                                if cand and cand in ps_dict:
+                                    matched = ps_dict[cand]
+                                    break
                             if matched and matched.get("name"):
                                 upg["label"] = matched["name"]
+                                if not upg.get("icon_url") and matched.get("src"):
+                                    upg["icon_url"] = matched["src"]
                         if upg.get("icon_url"):
                             upg["icon_data_uri"] = fetch_image_as_data_uri(page, upg["icon_url"], img_cache)
 
