@@ -1,0 +1,128 @@
+name: FC内容更新监控 (FUT.GG SBC / 目标 / 进化)
+
+on:
+  schedule:
+    # 每日英国时间 18:01 - 18:17 窗口（提前 6 分钟启动，同时覆盖夏令时 BST=UTC+1 与冬令时 GMT=UTC+0）
+    # 非当前季节的那个触发点会被 Python 内的 Europe/London 时区检查在 2 秒内静默跳过
+    - cron: "55 16,17 * * *"
+    # 每周四英国时间 08:01 - 08:31 窗口（同样同时覆盖 BST 与 GMT，提前 6 分钟启动）
+    - cron: "55 6,7 * * 4"
+  workflow_dispatch:
+    inputs:
+      force_test_count:
+        description: "手动测试每类拉取条数（0 为正常 Diff 模式，例如填 2 立即渲染测试）"
+        required: false
+        default: "0"
+        type: string
+      ignore_zh_gate:
+        description: "手动测试时是否忽略严格中文校验闸门（正式运行保持 false）"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "仅渲染图片并上传为 Artifact，不发送到 Discord 且不写快照"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: futgg-daily-content-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    # 预留足够时间覆盖周四 30 分钟窗口（07:55 预热至 08:31 结束约 36 分钟）
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-1.49
+
+      - name: Install dependencies & Chinese fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk tzdata
+          pip install --quiet playwright
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install chromium
+          fi
+          playwright install-deps chromium
+
+      - name: Run FUT.GG Daily Content monitor
+        id: run_monitor
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DAILY_WEBHOOK_URL }}
+          DISCORD_THREAD_ID: ${{ secrets.DISCORD_DAILY_THREAD_ID }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCHEDULE_MODE: "auto"
+          FORCE_TEST_COUNT: ${{ inputs.force_test_count || '0' }}
+          IGNORE_ZH_GATE: ${{ inputs.ignore_zh_gate || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          NOTIFY_ON_NO_DIFF: "true"
+        run: |
+          python3 futgg_daily_content_monitor.py
+
+      - name: Fallback failure alert (if workflow failed before Python handled it)
+        if: ${{ failure() && steps.run_monitor.outcome != 'failure' && inputs.dry_run != true }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DAILY_WEBHOOK_URL }}
+          DISCORD_THREAD_ID: ${{ secrets.DISCORD_DAILY_THREAD_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.parse, urllib.request
+          url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+          tid = os.environ.get("DISCORD_THREAD_ID", "").strip()
+          if url:
+              if tid:
+                  url += ("&" if "?" in url else "?") + "thread_id=" + urllib.parse.quote(tid)
+              msg = (
+                  "🚨 **FC内容更新监控工作流异常中断**（环境安装或前置步骤失败）\n"
+                  f"- 日志链接：{os.environ.get('RUN_URL', '')}"
+              )
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps({"content": msg}, ensure_ascii=False).encode("utf-8"),
+                  headers={"Content-Type": "application/json", "User-Agent": "FCInfo-DailyContentMonitor/1.0"},
+                  method="POST",
+              )
+              urllib.request.urlopen(req, timeout=20)
+          PY
+
+      - name: Upload rendered PNGs on manual dispatch
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fc-daily-content-cards-${{ github.run_id }}
+          path: out_daily_content_cards/*.png
+          if-no-files-found: ignore
+
+      - name: Commit updated snapshot
+        if: ${{ success() && inputs.dry_run != true && (inputs.force_test_count == '' || inputs.force_test_count == '0') }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f snapshots/daily_content.json ] && [ -n "$(git status --porcelain snapshots/daily_content.json)" ]; then
+            git add snapshots/daily_content.json
+            git commit -m "chore: update FUT.GG Daily Content snapshot"
+            git push
+          else
+            echo "No snapshot changes to commit."
+          fi
