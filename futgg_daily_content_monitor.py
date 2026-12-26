@@ -596,14 +596,22 @@ EXTRACT_SBC_DETAIL_JS = r"""
     if (!refresh && /^刷新间隔$/i.test(line) && next && next !== '-') refresh = `刷新：${next}`;
   }
 
-  // 解析页面中出现的 Streamlined SBC 球员积分要求（例如 "64,240 FC 金币\n100,000"）
+  // 解析 Streamlined SBC 球员积分要求（兼容同行空格或换行："64,240 FC 金币 100,000" 或 "100,000 FC 金币 64,240"）
   const extractPointsFromText = (txt) => {
     const ptsList = [];
-    // 紧跟在 "FC 金币" 下一行的纯数字（如 100,000 / 7,500）
-    const m1 = txt.match(/FC\s*金币\s*\n+\s*([\d,]{3,9})\b/);
-    if (m1) ptsList.push(`${m1[1]} 球员积分`);
-    const m2 = txt.match(/([\d,]{3,9})\s*(?:球员积分|物品分数|Player\s*Points)/i);
-    if (m2 && !ptsList.includes(`${m2[1]} 球员积分`)) ptsList.push(`${m2[1]} 球员积分`);
+    const addPts = (numStr) => {
+      const n = parseInt((numStr || '').replace(/,/g, ''), 10);
+      if (n >= 500 && n <= 5000000) {
+        const label = `${n.toLocaleString('en-US')} 球员积分`;
+        if (!ptsList.includes(label)) ptsList.push(label);
+      }
+    };
+    const m1 = txt.match(/FC\s*金币[\s\u00a0]+([\d,]{3,9})\b/);
+    if (m1) addPts(m1[1]);
+    const m2 = txt.match(/([\d,]{3,9})[\s\u00a0]+FC\s*金币[\s\u00a0]+[\d,]+/);
+    if (m2 && !m1) addPts(m2[1]);
+    const m3 = txt.match(/([\d,]{3,9})\s*(?:球员积分|物品分数|Player\s*Points)/i);
+    if (m3) addPts(m3[1]);
     return ptsList;
   };
 
@@ -635,9 +643,11 @@ EXTRACT_SBC_DETAIL_JS = r"""
 
   if (leafCards.length > 1) {
     for (const card of leafCards) {
-      const heading = card.querySelector('h2, h3, h4');
+      // 向上查找最多 2 层父容器以获取子挑战标题与该子挑战的球员积分
+      const scope = card.parentElement && (card.parentElement.innerText || '').length < 1800 ? card.parentElement : card;
+      const heading = card.querySelector('h2, h3, h4') || scope.querySelector('h2, h3, h4');
       const subName = cleanTitle(heading ? heading.innerText : '');
-      const subPts = extractPointsFromText(card.innerText || '');
+      const subPts = extractPointsFromText(scope.innerText || card.innerText || '');
       const subReqs = [...subPts];
       Array.from(card.querySelectorAll('li')).filter(isValidReqLi).forEach((li) => {
         const t = cleanReq(li.innerText || '');
@@ -674,22 +684,29 @@ EXTRACT_SBC_DETAIL_JS = r"""
     });
   }
 
-  // 任务组奖励 / 最终奖励
+  // 任务组奖励 / 最终奖励（避免仅显示泛称 "卡包"，优先读取旁边的真实组合包/球员名称）
   const rewardEls = Array.from(main.querySelectorAll('img')).filter((img) => {
     if (img.closest('header, nav, footer, table')) return false;
     const src = img.currentSrc || img.src || '';
     const alt = (img.alt || '').trim();
-    return alt && alt.length <= 40 && !/logo|flag|club|league/i.test(src) && (/pack|reward|player|token|evo/i.test(src) || /(包|组合包|球员|进化|挑选)/i.test(alt));
+    return alt && alt.length <= 48 && !/logo|flag|club|league/i.test(src) && (/pack|reward|player|token|evo/i.test(src) || /(包|组合包|球员|进化|挑选)/i.test(alt));
   });
   const seenRw = new Set();
-  for (const img of rewardEls.slice(0, 4)) {
-    const alt = (img.alt || '').trim();
-    if (!alt || seenRw.has(alt)) continue;
-    seenRw.add(alt);
+  for (const img of rewardEls.slice(0, 5)) {
+    let rwName = (img.alt || '').trim();
+    if (/^(卡包|Pack|奖励|物品)$/i.test(rwName)) {
+      const box = img.closest('div, li, a') || img.parentElement;
+      const boxLines = (box?.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+      const realName = boxLines.find(l => !/^(卡包|Pack|奖励|物品|不可交易|标记为已完成|查看.*)$/i.test(l) && l.length >= 2 && l.length <= 42);
+      if (realName) rwName = realName.replace(/\s*不可交易\s*/g, '').trim();
+    }
+    if (!rwName || /^(卡包|Pack|奖励|物品)$/i.test(rwName) && groupRewards.length > 0) continue;
+    if (seenRw.has(rwName.toLowerCase())) continue;
+    seenRw.add(rwName.toLowerCase());
     groupRewards.push({
-      name: alt,
+      name: rwName,
       icon_url: img.currentSrc || img.src || '',
-      kind: /(进化|Evo)/i.test(alt) ? 'evo' : (/player/i.test(img.src || '') ? 'player' : 'pack')
+      kind: /(进化|Evo)/i.test(rwName) ? 'evo' : (/player/i.test(img.src || '') ? 'player' : 'pack')
     });
   }
 
@@ -716,12 +733,21 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 
   let iconUrl = '';
   const heroImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
-    if (img.closest('header, nav, footer')) return false;
+    if (img.closest('header, nav, footer, table')) return false;
     const src = img.currentSrc || img.src || '';
     const r = img.getBoundingClientRect();
-    return src && r.width >= 36 && r.height >= 36 && !/logo|avatar|ad/i.test(src);
+    if (!src || r.width < 32 || r.height < 32) return false;
+    const ratio = r.width / Math.max(1, r.height);
+    if (ratio > 2.2 || ratio < 0.35) return false;
+    return !/logo|avatar|banner|ad|flag|nation|league|club/i.test(src);
   });
   if (heroImgs.length > 0) {
+    const h1Top = h1 ? h1.getBoundingClientRect().top : 0;
+    heroImgs.sort((a, b) => {
+      const da = Math.abs(a.getBoundingClientRect().top - h1Top);
+      const db = Math.abs(b.getBoundingClientRect().top - h1Top);
+      return da - db;
+    });
     iconUrl = heroImgs[0].currentSrc || heroImgs[0].src || '';
   }
 
@@ -758,9 +784,9 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 
   const isRewardTextLine = (t) => {
     if (!t || t.length < 2 || t.length > 52) return false;
-    if (/^(新|奖励|不可交易|查看|标记|完成|项目标|\d+\/\d+)$/.test(t)) return false;
+    if (/^(新|奖励|物品|卡包|代币|进化解锁|赛季积分|不可交易|查看|标记|完成|项目标|\d+\/\d+)$/.test(t)) return false;
     if (/到期|刷新|所有奖励都不可交易/.test(t)) return false;
-    return /(组合包|卡包|代币|赛季积分|\bSP\b|\bXP\b|进化|挑选|球衣|队徽|Badge|Fireworks|Trophy|Pack|Token)/i.test(t);
+    return /(组合包|卡包|代币|赛季积分|\bSP\b|\bXP\b|进化|挑选|球衣|队徽|Badge|Fireworks|Trophy|Pack|Token|Award)/i.test(t);
   };
 
   // 提取任务组奖励（位于顶部描述与 "到期" 之间的奖励卡/图标/文本）
@@ -824,25 +850,35 @@ EXTRACT_OBJ_DETAIL_JS = r"""
       rwList.push({ name: clean, icon_url: rsrc || '', kind: rkind || classifyReward(clean, rsrc) });
     };
 
-    // 先收集行内带 alt 的官方奖励图
     const rowImgs = Array.from(row.querySelectorAll('img'));
-    rowImgs.forEach((img) => {
-      const alt = (img.alt || '').trim();
-      const src = img.currentSrc || img.src || '';
-      if (alt) addSubRw(alt, src, classifyReward(alt, src));
-    });
-
-    // 再扫描行内剩余文本行，捕获无 alt 的代币（如 "25 PL Barclaysmen 代币"）、组合包、SP 等奖励
     const rowLines = (row.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+
+    // 优先收集行内中文化文本奖励（如 "冬季外卡普通队徽"、"25 PL Barclaysmen 代币"），并关联对应图标，避免英文 alt 与中文文本重复显示
     for (const rl of rowLines) {
       if (rl === sname || rl === sdesc) continue;
       if (isRewardTextLine(rl)) {
-        // 尝试关联同行中的小图标
-        const fallbackImg = rowImgs.find(img => !(img.alt || '').trim());
-        const src = fallbackImg ? (fallbackImg.currentSrc || fallbackImg.src || '') : '';
-        addSubRw(rl, src, classifyReward(rl, src));
+        const kind = classifyReward(rl, '');
+        const matchedImg = rowImgs.find(img => {
+          const a = (img.alt || '').trim();
+          return a && (a.toLowerCase() === rl.toLowerCase() || (kind === 'evo' && /badge|evo|队徽/i.test(a)));
+        }) || rowImgs.find(img => !(img.alt || '').trim());
+        const src = matchedImg ? (matchedImg.currentSrc || matchedImg.src || '') : '';
+        addSubRw(rl, src, kind);
       }
     }
+
+    // 再补齐行内未在文本中出现的官方奖励图（如球员头像、Trophy 等）
+    rowImgs.forEach((img) => {
+      const alt = (img.alt || '').trim();
+      const src = img.currentSrc || img.src || '';
+      if (!alt || /^(物品|卡包|奖励|代币|进化解锁)$/.test(alt)) return;
+      const kind = classifyReward(alt, src);
+      // 若同行已有中文进化奖励，跳过重复的英文 Badge alt
+      if (kind === 'evo' && !/[\u4e00-\u9fff]/.test(alt) && rwList.some(r => r.kind === 'evo' && /[\u4e00-\u9fff]/.test(r.name))) {
+        return;
+      }
+      addSubRw(alt, src, kind);
+    });
 
     subObjectives.push({
       name: sname,
@@ -949,15 +985,17 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   }
 
-  // 升级项目（锁定 "进化升级" / "总升级" 区块）
+  // 升级项目（严格锁定 "进化升级" / "总升级" 区块，绝不回退到整页 main 以免把导航栏当成升级项）
   const upgrades = [];
   const upgSection = Array.from(main.querySelectorAll('section, div')).find((el) => {
+    if (el.closest('header, nav, footer')) return false;
     const h = el.querySelector('h2, h3, h4');
     return h && /^(进化升级|总升级|Total Upgrades|Upgrades)$/i.test((h.innerText || '').trim()) && el.innerText.length < 3000;
   }) || Array.from(main.querySelectorAll('section, div')).find((el) => {
+    if (el.closest('header, nav, footer')) return false;
     const h = el.querySelector('h2, h3, h4');
-    return h && /(进化升级|总升级|升级|Upgrades)/i.test(h.innerText || '') && el.innerText.length < 3000;
-  }) || main;
+    return h && /^(进化升级|总升级|升级|Upgrades)$/i.test((h.innerText || '').trim()) && el.innerText.length < 3000;
+  }) || null;
 
   const seenUpg = new Set();
 
@@ -974,67 +1012,96 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   };
 
-  // 1. 比赛风格图标项（优先提取 inline SVG 或官方 img，精准识别金标 PlayStyle+ 与上限数字）
-  const psCandidates = Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label], img'));
-  for (const node of psCandidates) {
-    const isImg = node.tagName === 'IMG';
-    const img = isImg ? node : node.querySelector('img');
-    const svg = isImg ? null : node.querySelector('svg');
-    if (!img && !svg) continue;
+  // 无球员要求的外观进化显示 "无要求"
+  if (requirements.length === 0 && /无要求|No Requirements/i.test(fullText)) {
+    requirements.push({ label: '条件', value: '无要求' });
+  }
 
-    const src = img ? (img.currentSrc || img.src || '') : '';
-    if (src && /logo|avatar|flag|club|league|nation|player|card/i.test(src)) continue;
+  // 1. 比赛风格图标项（仅在 upgSection 内扫描，绝不碰导航栏；通过计算色值精准识别金标 PlayStyle+）
+  const isGoldRgb = (rgbStr) => {
+    const m = (rgbStr || '').match(/rgb\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (!m) return false;
+    const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+    return r >= 180 && g >= 130 && b <= 120;
+  };
 
-    const container = node.closest('a, button, li, div, span') || node.parentElement;
-    const linkHref = (node.closest('a')?.getAttribute('href') || '');
-    const attrLabel = (
-      (img?.alt || '') ||
-      (node.getAttribute('title') || '') ||
-      (node.getAttribute('aria-label') || '') ||
-      (container?.getAttribute('title') || '') ||
-      (container?.getAttribute('aria-label') || '') ||
-      (container?.getAttribute('data-tooltip') || '') ||
-      (container?.getAttribute('data-tippy-content') || '')
-    ).trim();
+  if (upgSection) {
+    const psCandidates = Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label], img'));
+    for (const node of psCandidates) {
+      if (node.closest('header, nav, footer')) continue;
+      const isImg = node.tagName === 'IMG';
+      const img = isImg ? node : node.querySelector('img');
+      const svgs = isImg ? [] : Array.from(node.querySelectorAll('svg'));
+      const svg = svgs[0] || null;
+      if (!img && !svg) continue;
 
-    if (/复制|分享|收藏|关闭|返回|提示|帮助|上限|Max/i.test(attrLabel)) continue;
+      const src = img ? (img.currentSrc || img.src || '') : '';
+      if (src && /logo|avatar|flag|club|league|nation|player|card/i.test(src)) continue;
 
-    const rawTxt = (container?.innerText || '').replace(/\s+/g, ' ').trim();
-    const hrefSlugM = linkHref.match(/\/playstyles\/([^/?#]+)/i);
-    const fileStemM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
-    const fallbackKey = (hrefSlugM ? hrefSlugM[1] : (fileStemM ? fileStemM[1] : '')).trim();
+      const container = node.closest('a, button, li, div, span') || node.parentElement;
+      const linkHref = (node.closest('a')?.getAttribute('href') || '');
+      const attrLabel = (
+        (img?.alt || '') ||
+        (node.getAttribute('title') || '') ||
+        (node.getAttribute('aria-label') || '') ||
+        (container?.getAttribute('title') || '') ||
+        (container?.getAttribute('aria-label') || '') ||
+        (container?.getAttribute('data-tooltip') || '') ||
+        (container?.getAttribute('data-tippy-content') || '')
+      ).trim();
 
-    // 若既不是 playstyles 链接/图片，也没有有效的 attrLabel，则跳过
-    if (!hrefSlugM && !/playstyle|trait/i.test(src) && !attrLabel) continue;
+      if (/复制|分享|收藏|关闭|返回|提示|帮助|上限|Max|打开菜单|语言|选择平台|探索|精选|主导航|面包屑|广告|Google Play|App Store/i.test(attrLabel)) continue;
 
-    const svgHtml = serializeSvg(svg);
-    const clsAndStyle = (
-      (node.className?.toString?.() || '') + ' ' +
-      (container?.className?.toString?.() || '') + ' ' +
-      svgHtml + ' ' + src + ' ' + attrLabel + ' ' + linkHref + ' ' + rawTxt
-    );
-    const isPlus = /plus|\+|gold|yellow|amber|#eab308|#facc15|#f59e0b|#ffd/i.test(clsAndStyle);
-    const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
-    const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
-    const label = attrLabel || textLabel || fallbackKey;
-    const key = `ps|${label}`;
+      const rawTxt = (container?.innerText || '').replace(/\s+/g, ' ').trim();
+      const hrefSlugM = linkHref.match(/\/playstyles\/([^/?#]+)/i);
+      const fileStemM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
+      const fallbackKey = (hrefSlugM ? hrefSlugM[1] : (fileStemM ? fileStemM[1] : '')).trim();
 
-    if (label && !seenUpg.has(key)) {
-      seenUpg.add(key);
-      upgrades.push({
-        kind: isPlus ? 'ps_plus' : 'ps_base',
-        label,
-        raw_key: fallbackKey,
-        delta: '',
-        cap: capM ? capM[1] : '',
-        icon_url: src,
-        icon_svg: svgHtml
-      });
+      if (!hrefSlugM && !/playstyle|trait/i.test(src) && !attrLabel) continue;
+
+      // 若同一图标包含多层 SVG（菱形底 + 内部图标），优先保留最丰富的 SVG
+      const bestSvg = svgs.length > 1 ? svgs.reduce((a, b) => (b.outerHTML.length > a.outerHTML.length ? b : a), svgs[0]) : svg;
+      const svgHtml = serializeSvg(bestSvg);
+
+      let goldDetected = false;
+      if (svg) {
+        const st = window.getComputedStyle(svg);
+        if (isGoldRgb(st.color) || isGoldRgb(st.fill)) goldDetected = true;
+        const firstPath = svg.querySelector('path, polygon, rect');
+        if (firstPath) {
+          const pst = window.getComputedStyle(firstPath);
+          if (isGoldRgb(pst.fill) || isGoldRgb(pst.stroke)) goldDetected = true;
+        }
+      }
+
+      const clsAndStyle = (
+        (node.className?.toString?.() || '') + ' ' +
+        (container?.className?.toString?.() || '') + ' ' +
+        svgHtml + ' ' + src + ' ' + attrLabel + ' ' + linkHref + ' ' + rawTxt
+      );
+      const isPlus = goldDetected || /plus|\+|gold|yellow|amber|#eab308|#facc15|#f59e0b|#ffd|#d9b/i.test(clsAndStyle);
+      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
+      const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
+      const label = attrLabel || textLabel || fallbackKey;
+      const key = `ps|${label}`;
+
+      if (label && !seenUpg.has(key)) {
+        seenUpg.add(key);
+        upgrades.push({
+          kind: isPlus ? 'ps_plus' : 'ps_base',
+          label,
+          raw_key: fallbackKey,
+          delta: '',
+          cap: capM ? capM[1] : '',
+          icon_url: src,
+          icon_svg: svgHtml
+        });
+      }
     }
   }
 
   // 2. 属性/总评/花式/逆足增量项（兼容 FUT.GG 实际格式：OVR+2 88 / 沉着+3 86 / SM+1 4）
-  Array.from(upgSection.querySelectorAll('li, div, span')).forEach((el) => {
+  if (upgSection) Array.from(upgSection.querySelectorAll('li, div, span')).forEach((el) => {
     if (el.children.length > 5) return;
     const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
     if (!t || t.length > 48 || !/\+\d+/.test(t)) return;
@@ -1058,8 +1125,8 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   });
 
-  // 3. 兜底提取纯文本行中的增量
-  if (upgrades.length === 0) {
+  // 3. 兜底提取纯文本行中的增量（以及外观队徽/稀有度升级）
+  if (upgrades.length === 0 && upgSection) {
     const upgLines = (upgSection.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
     for (const line of upgLines) {
       const m = line.match(/^([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9\s]{0,18}?)\s*(\+\d+★?)(?:\s*(?:上限|Max\.?|≤)?\s*(\d+★?))?$/i);
@@ -1074,6 +1141,11 @@ EXTRACT_EVO_DETAIL_JS = r"""
         upgrades.push({ kind: isPrimary ? 'primary' : 'stat', label, delta, cap, icon_url: '' });
       }
     }
+  }
+
+  // 外观类进化（如队徽/稀有度）若无数值/比赛风格升级，使用进化名称作为外观升级标签
+  if (upgrades.length === 0 && /(队徽|外观|背景|Badge|Cosmetic|卓越)/i.test(name + ' ' + description)) {
+    upgrades.push({ kind: 'primary', label: name || '外观升级', delta: '', cap: '', icon_url: '' });
   }
 
   return {
@@ -1120,6 +1192,80 @@ def fetch_image_as_data_uri(page: Page, url: str, cache: dict[str, str]) -> str:
             return data_uri
     except Exception:
         pass
+    return ""
+
+
+def capture_player_card_data_uri(page: Page) -> str:
+    """在 FUT.GG 球员 SBC 详情页直接截取完整的合成球员卡 DOM（含卡面、头像、总评、位置与六维），输出透明底高清 PNG。"""
+    try:
+        found = page.evaluate(
+            r"""async () => {
+              document.querySelectorAll('[data-fcinfo-player-card]').forEach(el => el.removeAttribute('data-fcinfo-player-card'));
+              const main = document.querySelector('main') || document.body;
+              const candidates = [];
+              const nodes = Array.from(main.querySelectorAll('a[href*="/players/"], a[href*="/players/"] div, div, section'));
+              for (const el of nodes) {
+                if (el.closest('header, nav, footer, table')) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 65 || r.width > 340 || r.height < 90 || r.height > 480) continue;
+                const ratio = r.height / Math.max(1, r.width);
+                if (ratio < 1.15 || ratio > 1.72) continue;
+
+                const txt = (el.innerText || '').trim();
+                if (/FC\s*金币|求解器|标记为已完成|符合条件的球员|挑战\s*1|Streamlined/i.test(txt)) continue;
+
+                const imgs = Array.from(el.querySelectorAll('img')).filter((img) => {
+                  const ir = img.getBoundingClientRect();
+                  return ir.width >= 14 && ir.height >= 14;
+                });
+                const hasLargeShell = imgs.some((img) => {
+                  const ir = img.getBoundingClientRect();
+                  return ir.width >= 55 && ir.height >= 75;
+                });
+                const hasStats = /PAC/.test(txt) && /SHO/.test(txt) && /DRI/.test(txt);
+                const inPlayerLink = Boolean(el.closest('a[href*="/players/"]') || el.querySelector('a[href*="/players/"]'));
+                if (!hasLargeShell) continue;
+                if (imgs.length < 2 && !hasStats) continue;
+                if (!inPlayerLink && !hasStats) continue;
+
+                candidates.push({
+                  el,
+                  top: r.top,
+                  area: r.width * r.height,
+                  score: (hasStats ? 100 : 0) + (inPlayerLink ? 40 : 0) + Math.min(imgs.length, 6) * 10
+                });
+              }
+              if (candidates.length === 0) return false;
+
+              // 优先选页面靠上（主奖励卡）且信息最完整、边框最贴合卡面的元素
+              candidates.sort((a, b) => {
+                const topDiff = Math.floor(a.top / 220) - Math.floor(b.top / 220);
+                if (topDiff !== 0) return topDiff;
+                if (b.score !== a.score) return b.score - a.score;
+                return a.area - b.area;
+              });
+              const winner = candidates[0].el;
+              winner.setAttribute('data-fcinfo-player-card', '1');
+              const wImgs = Array.from(winner.querySelectorAll('img'));
+              await Promise.all(wImgs.map(img => img.decode().catch(() => {})));
+              return true;
+            }"""
+        )
+        if not found:
+            return ""
+        loc = page.locator('[data-fcinfo-player-card="1"]').first
+        if loc.count() == 0:
+            return ""
+        loc.scroll_into_view_if_needed(timeout=5000)
+        page.wait_for_timeout(180)
+        png_bytes = loc.screenshot(type="png", omit_background=True)
+        page.evaluate(
+            "() => document.querySelectorAll('[data-fcinfo-player-card]').forEach(el => el.removeAttribute('data-fcinfo-player-card'))"
+        )
+        if png_bytes:
+            return "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+    except Exception as exc:
+        print(f"[WARN] 截取球员卡合成图失败: {exc}", file=sys.stderr)
     return ""
 
 
@@ -1183,11 +1329,20 @@ def scrape_detail_items(
             detail["slug"] = slug
             detail["url"] = zh_url
 
-            # 将官方图片/图标内联为 base64，保证离线渲染零裂图（若详情页未抓到主图，回退列表缩略图）
-            if not detail.get("icon_url") and fallback_icons and fallback_icons.get(slug):
-                detail["icon_url"] = fallback_icons[slug]
-            if detail.get("icon_url"):
-                detail["icon_data_uri"] = fetch_image_as_data_uri(page, detail["icon_url"], img_cache)
+            # 球员 SBC 优先直接截取 FUT.GG 页面上完整渲染的球员卡（含卡面、头像、总评、六维），避免只抓到空卡面或通用 FUT 标
+            detail["icon_is_player_card"] = False
+            if category == "sbc":
+                player_card_uri = capture_player_card_data_uri(page)
+                if player_card_uri:
+                    detail["icon_data_uri"] = player_card_uri
+                    detail["icon_is_player_card"] = True
+
+            # 非球员 SBC / 目标 / 兜底：将官方图片/图标内联为 base64，保证离线渲染零裂图
+            if not detail.get("icon_data_uri"):
+                if not detail.get("icon_url") and fallback_icons and fallback_icons.get(slug):
+                    detail["icon_url"] = fallback_icons[slug]
+                if detail.get("icon_url"):
+                    detail["icon_data_uri"] = fetch_image_as_data_uri(page, detail["icon_url"], img_cache)
 
             if category == "sbc":
                 for rw in detail.get("rewards") or []:
@@ -1408,14 +1563,28 @@ body {
   color: #facc15;
 }
 .sbc-icon-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.obj-icon-box {
-  width: 58px; height: 58px; border-radius: 10px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden; border: 1px solid #cbd5e1;
-  background: linear-gradient(145deg, #064e3b 0%, #059669 60%, #34d399 100%);
-  color: #ffffff;
+.sbc-icon-box.is-player-card {
+  width: 68px; height: 92px; border-radius: 0;
+  border: none; background: transparent; overflow: visible;
 }
-.obj-icon-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sbc-icon-box.is-player-card img {
+  width: 100%; height: 100%; object-fit: contain; display: block;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.2));
+}
+.obj-icon-box {
+  width: 62px; height: 62px; border-radius: 12px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: 5px; overflow: hidden;
+  border: 1px solid #e2e8e5;
+  background: linear-gradient(160deg, #f8faf9 0%, #eef2f0 100%);
+  color: #065f46;
+}
+.obj-icon-box img {
+  max-width: 100%; max-height: 100%;
+  width: auto; height: auto;
+  object-fit: contain; display: block;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+}
 .media-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .card-head-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .card-title { font-size: 17px; font-weight: 900; color: var(--ink); line-height: 1.25; }
@@ -1609,7 +1778,7 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
     return f"""
     <article class="item-card">
       <div class="media-top">
-        <div class="sbc-icon-box">{icon_html}</div>
+        <div class="sbc-icon-box{" is-player-card" if item.get("icon_is_player_card") else ""}">{icon_html}</div>
         <div class="media-main">
           <div class="card-head-line">
             <h2 class="card-title">{html.escape(item.get("name", ""))}</h2>
@@ -1993,8 +2162,22 @@ def run_single_poll(
 
     target_slugs: dict[str, list[str]] = {}
     if FORCE_TEST_COUNT > 0:
+        cat_list_urls = {
+            "sbc": f"{FUTGG_BASE}/zh-cn/sbc/",
+            "objectives": f"{FUTGG_BASE}/zh-cn/objectives/",
+            "evolutions": f"{FUTGG_BASE}/zh-cn/evolutions/",
+        }
         for cat in ("sbc", "objectives", "evolutions"):
-            target_slugs[cat] = zh_slugs[cat][:FORCE_TEST_COUNT]
+            picked = list(zh_slugs[cat][:FORCE_TEST_COUNT])
+            if len(picked) < FORCE_TEST_COUNT:
+                extra = scrape_whats_new(page, cat_list_urls[cat]).get(cat, [])
+                for item in extra:
+                    if item["slug"] not in picked:
+                        picked.append(item["slug"])
+                        zh_data[cat].append(item)
+                    if len(picked) >= FORCE_TEST_COUNT:
+                        break
+            target_slugs[cat] = picked
     else:
         for cat in ("sbc", "objectives", "evolutions"):
             # 合并 EN 与 ZH 中所有未推送过的新条目
