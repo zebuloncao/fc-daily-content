@@ -454,19 +454,20 @@ EXTRACT_WHATS_NEW_JS = r"""
   const result = { sbc: [], objectives: [], evolutions: [] };
   const seen = { sbc: new Set(), objectives: new Set(), evolutions: new Set() };
 
-  // 仅抓取页面顶部最新日期分组（或首个内容区块）中的 SBC / 目标 / 进化链接，防止混入历史旧内容
   const main = document.querySelector('main') || document.body;
   const links = Array.from(main.querySelectorAll('a[href]'));
 
   for (const a of links) {
+    // 严格排除顶部导航栏、侧边栏菜单与页脚链接（防止抓取 Streamlined SBC 求解器 / 目标追踪器）
+    if (a.closest('header, nav, footer')) continue;
     const href = a.getAttribute('href') || '';
     const clean = href.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/zh-cn/i, '');
     let cat = null;
-    if (/^\/sbc\/[^/?#]+/.test(clean) && !clean.includes('/sbc/completed')) {
+    if (/^\/sbc\/(?:[^/]+\/)?\d+[-_][^/?#]+/.test(clean)) {
       cat = 'sbc';
-    } else if (/^\/objectives\/[^/?#]+/.test(clean)) {
+    } else if (/^\/objectives\/(?:[^/]+\/)?\d+[-_][^/?#]+/.test(clean)) {
       cat = 'objectives';
-    } else if (/^\/evolutions\/[^/?#]+/.test(clean) && !clean.includes('/evolutions/all')) {
+    } else if (/^\/evolutions\/\d+[-_][^/?#]+/.test(clean)) {
       cat = 'evolutions';
     }
     if (!cat) continue;
@@ -533,29 +534,30 @@ EXTRACT_SBC_DETAIL_JS = r"""
 () => {
   const main = document.querySelector('main') || document.body;
   const textLines = (el) => (el ? (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean) : []);
-
   const h1 = main.querySelector('h1');
   const cleanTitle = (s) => (s || '').replace(/\s*[-–—]\s*(?:《)?EA\s*SPORTS\s*FC\s*\d+(?:》.*)?$/i, '').replace(/\s*-\s*FUT\.GG$/i, '').trim();
   const name = cleanTitle(h1 ? h1.innerText : '');
 
-  // 官方 SBC 图标或球员卡面
+  // 官方 SBC 图标或球员卡面（排除导航 logo、国旗、小图标）
   let iconUrl = '';
   const heroImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
+    if (img.closest('header, nav, footer')) return false;
     const src = img.currentSrc || img.src || '';
     const r = img.getBoundingClientRect();
-    return src && r.width >= 36 && r.height >= 36 && !/logo|avatar|banner|ad/i.test(src);
+    return src && r.width >= 38 && r.height >= 38 && !/logo|avatar|banner|ad|flag|nation|league|club/i.test(src);
   });
   if (heroImgs.length > 0) {
-    iconUrl = heroImgs[0].currentSrc || heroImgs[0].src || '';
+    // 优先选包含 player / sbc / pack 的高清主图
+    const preferred = heroImgs.find(img => /player|sbc|pack|card|item/i.test(img.currentSrc || img.src || '')) || heroImgs[0];
+    iconUrl = preferred.currentSrc || preferred.src || '';
   }
 
-  // 描述：通常位于 h1 同级或紧邻的 p 标签
   let description = '';
   if (h1 && h1.parentElement) {
     const ps = Array.from(h1.parentElement.querySelectorAll('p'));
     for (const p of ps) {
       const t = (p.innerText || '').trim();
-      if (t.length >= 6 && t !== name) {
+      if (t.length >= 4 && t !== name) {
         description = t;
         break;
       }
@@ -565,53 +567,82 @@ EXTRACT_SBC_DETAIL_JS = r"""
   const allText = main.innerText || '';
   const lines = textLines(main);
 
-  // 有效期 / 可重复 / 刷新时间
+  // 解析 FUT.GG 顶部紧凑元数据行：例如 "挑战1到期8天后可重复-刷新间隔-" 或分行显示
   let expiry = '';
   let repeatable = '';
   let refresh = '';
-  for (const line of lines.slice(0, 40)) {
-    if (!expiry && (/(剩余|到期|小时|天|Expires|Ends in)/i.test(line)) && line.length <= 36) {
-      expiry = line;
-    }
-    if (!repeatable && /(可重复|Repeatable)/i.test(line) && !/(不可重复|Non-?Repeatable)/i.test(line) && line.length <= 30) {
-      repeatable = line;
-    }
-    if (!refresh && /(刷新|Refreshes)/i.test(line) && line.length <= 36) {
-      refresh = line;
-    }
+
+  const compactLine = lines.find(l => /到期/.test(l) && /可重复/.test(l)) || allText;
+  const expCompact = compactLine.match(/到期\s*([0-9]+\s*(?:天|小时|分钟)(?:后)?|[^\s可刷]{2,14})/);
+  if (expCompact && expCompact[1] !== '-') {
+    expiry = expCompact[1].endsWith('到期') ? expCompact[1] : `${expCompact[1]}到期`;
+  }
+  const repCompact = compactLine.match(/可重复\s*([^-\s刷]{1,14})/);
+  if (repCompact && repCompact[1] && repCompact[1] !== '-') {
+    repeatable = `可重复 ${repCompact[1]}`;
+  }
+  const refCompact = compactLine.match(/刷新间隔\s*([^-\s]{2,16})/);
+  if (refCompact && refCompact[1] && refCompact[1] !== '-') {
+    refresh = `刷新：${refCompact[1]}`;
   }
 
-  // 解析挑战与要求（剔除预估金币/最便宜方案）
+  // 分行兜底
+  for (let i = 0; i < Math.min(lines.length, 60); i++) {
+    const line = lines[i];
+    const next = lines[i + 1] || '';
+    if (!expiry && /^到期$/i.test(line) && next && next !== '-') expiry = `${next}到期`;
+    if (!expiry && /(?:^\d+\s*(?:天|小时)后到期|剩余\s*\d+)/i.test(line) && line.length <= 24) expiry = line;
+    if (!repeatable && /^可重复$/i.test(line) && next && next !== '-' && !/不可/.test(next)) repeatable = `可重复 ${next}`;
+    if (!refresh && /^刷新间隔$/i.test(line) && next && next !== '-') refresh = `刷新：${next}`;
+  }
+
+  // 解析页面中出现的 Streamlined SBC 球员积分要求（例如 "64,240 FC 金币\n100,000"）
+  const extractPointsFromText = (txt) => {
+    const ptsList = [];
+    // 紧跟在 "FC 金币" 下一行的纯数字（如 100,000 / 7,500）
+    const m1 = txt.match(/FC\s*金币\s*\n+\s*([\d,]{3,9})\b/);
+    if (m1) ptsList.push(`${m1[1]} 球员积分`);
+    const m2 = txt.match(/([\d,]{3,9})\s*(?:球员积分|物品分数|Player\s*Points)/i);
+    if (m2 && !ptsList.includes(`${m2[1]} 球员积分`)) ptsList.push(`${m2[1]} 球员积分`);
+    return ptsList;
+  };
+
   const reqs = [];
   const subSbcs = [];
   const groupRewards = [];
 
-  // 查找子挑战卡片或要求列表
-  const challengeCards = Array.from(main.querySelectorAll('section, article, div')).filter((el) => {
-    const txt = el.innerText || '';
-    return el.querySelectorAll('li').length >= 1 && /(要求|Requirements|最低|最少|球队评分|球员积分|Min\.|Player Points)/i.test(txt) && el.innerText.length < 1800;
-  });
-
-  // 过滤嵌套，保留最内层挑战块
-  const leafCards = challengeCards.filter((el) => !challengeCards.some((o) => o !== el && el.contains(o)));
-
   const cleanReq = (s) => s.replace(/\s+/g, ' ').trim();
-  const isPriceNoise = (s) => /(预估|最便宜|Est\.|Cheapest|Coins|金币|价格)/i.test(s) && /\d/.test(s);
+  const isPriceNoise = (s) => /(预估|最便宜|最省事|路线|求解器|评分组合|Est\.|Cheapest|FC\s*金币)/i.test(s);
+
+  // 查找子挑战卡片（排除求解器表格和导航）
+  const challengeCards = Array.from(main.querySelectorAll('section, article, div')).filter((el) => {
+    if (el.closest('header, nav, footer, table')) return false;
+    const txt = el.innerText || '';
+    if (/Streamlined SBC 求解器|最便宜.*最省事/.test(txt)) return false;
+    const hasLi = el.querySelectorAll('li').length >= 1;
+    return hasLi && /(要求|符合条件的球员|评分|球员|默契|稀有|金卡|银卡|铜卡|Min\.|Rating)/i.test(txt) && txt.length < 1200;
+  });
+  const leafCards = challengeCards.filter((el) => !challengeCards.some((o) => o !== el && el.contains(o)));
 
   if (leafCards.length > 1) {
     for (const card of leafCards) {
       const heading = card.querySelector('h2, h3, h4');
-      const subName = heading ? heading.innerText.trim() : '';
-      const subReqs = Array.from(card.querySelectorAll('li'))
-        .map(li => cleanReq(li.innerText || ''))
-        .filter(t => t && !isPriceNoise(t));
+      const subName = cleanTitle(heading ? heading.innerText : '');
+      const subPts = extractPointsFromText(card.innerText || '');
+      const subReqs = [...subPts];
+      Array.from(card.querySelectorAll('li')).forEach((li) => {
+        const t = cleanReq(li.innerText || '');
+        if (t && t.length <= 60 && !isPriceNoise(t) && !subReqs.includes(t)) {
+          subReqs.push(t);
+        }
+      });
       const rewardImg = card.querySelector('img[src*="pack"], img[src*="reward"], img[src*="player"]');
       const subRewards = [];
       if (rewardImg) {
         subRewards.push({
           name: (rewardImg.alt || '').trim() || '卡包奖励',
           icon_url: rewardImg.currentSrc || rewardImg.src || '',
-          kind: 'pack'
+          kind: /player/i.test(rewardImg.src || '') ? 'player' : 'pack'
         });
       }
       if (subReqs.length > 0) {
@@ -622,18 +653,16 @@ EXTRACT_SBC_DETAIL_JS = r"""
         });
       }
     }
-  } else if (leafCards.length === 1) {
-    Array.from(leafCards[0].querySelectorAll('li')).forEach((li) => {
+  } else {
+    const pagePts = extractPointsFromText(allText);
+    for (const pt of pagePts) {
+      if (!reqs.includes(pt)) reqs.push(pt);
+    }
+    const targetBox = leafCards.length === 1 ? leafCards[0] : main;
+    Array.from(targetBox.querySelectorAll('li')).forEach((li) => {
+      if (li.closest('header, nav, footer, table')) return;
       const t = cleanReq(li.innerText || '');
-      if (t && !isPriceNoise(t)) reqs.push(t);
-    });
-  }
-
-  // 兜底提取所有含“球员积分 / 最低 / 最少 / 球队评分”的 li
-  if (reqs.length === 0 && subSbcs.length === 0) {
-    Array.from(main.querySelectorAll('li')).forEach((li) => {
-      const t = cleanReq(li.innerText || '');
-      if (t && t.length <= 80 && !isPriceNoise(t) && /(积分|评分|球员|默契|稀有|金卡|银卡|铜卡|国籍|联赛|俱乐部|Min|Max|Rating|Chemistry|Points)/i.test(t)) {
+      if (t && t.length <= 64 && !isPriceNoise(t) && /(积分|评分|球员|默契|稀有|金卡|银卡|铜卡|国籍|联赛|俱乐部|最低|最少|最多|精确|Min|Max|Rating|Chemistry)/i.test(t)) {
         if (!reqs.includes(t)) reqs.push(t);
       }
     });
@@ -641,12 +670,13 @@ EXTRACT_SBC_DETAIL_JS = r"""
 
   // 任务组奖励 / 最终奖励
   const rewardEls = Array.from(main.querySelectorAll('img')).filter((img) => {
+    if (img.closest('header, nav, footer, table')) return false;
     const src = img.currentSrc || img.src || '';
     const alt = (img.alt || '').trim();
-    return alt && (/pack|reward|player|token|evo/i.test(src) || /(包|组合包|球员|进化|挑选)/i.test(alt));
+    return alt && alt.length <= 40 && !/logo|flag|club|league/i.test(src) && (/pack|reward|player|token|evo/i.test(src) || /(包|组合包|球员|进化|挑选)/i.test(alt));
   });
   const seenRw = new Set();
-  for (const img of rewardEls.slice(0, 6)) {
+  for (const img of rewardEls.slice(0, 4)) {
     const alt = (img.alt || '').trim();
     if (!alt || seenRw.has(alt)) continue;
     seenRw.add(alt);
@@ -680,6 +710,7 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 
   let iconUrl = '';
   const heroImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
+    if (img.closest('header, nav, footer')) return false;
     const src = img.currentSrc || img.src || '';
     const r = img.getBoundingClientRect();
     return src && r.width >= 36 && r.height >= 36 && !/logo|avatar|ad/i.test(src);
@@ -702,28 +733,70 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 
   const lines = (main.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
   let expiry = '';
-  for (const line of lines.slice(0, 30)) {
-    if (/(剩余|到期|小时|天|Expires|Ends in)/i.test(line) && line.length <= 36) {
+  for (const line of lines.slice(0, 60)) {
+    if (/(?:^\d+\s*(?:天|小时)后到期|剩余\s*\d+|Expires|Ends in)/i.test(line) && line.length <= 36) {
       expiry = line;
       break;
     }
   }
 
   const classifyReward = (txt, src) => {
-    const s = (txt + ' ' + src).toLowerCase();
-    if (/进化|evo/.test(s)) return 'evo';
+    const s = ((txt || '') + ' ' + (src || '')).toLowerCase();
+    if (/进化|evo|badge|位置卓越|队徽/.test(s)) return 'evo';
     if (/\bsp\b|\bxp\b|赛季积分/.test(s)) return 'sp';
+    if (/代币|token/.test(s)) return 'token';
+    if (/组合包|卡包|pack/.test(s)) return 'pack';
     if (/player|球员/.test(s)) return 'player';
-    if (/token|代币/.test(s)) return 'token';
     return 'pack';
   };
 
-  // 提取子任务行
+  const isRewardTextLine = (t) => {
+    if (!t || t.length < 2 || t.length > 52) return false;
+    if (/^(新|奖励|不可交易|查看|标记|完成|项目标|\d+\/\d+)$/.test(t)) return false;
+    if (/到期|刷新|所有奖励都不可交易/.test(t)) return false;
+    return /(组合包|卡包|代币|赛季积分|\bSP\b|\bXP\b|进化|挑选|球衣|队徽|Badge|Fireworks|Trophy|Pack|Token)/i.test(t);
+  };
+
+  // 提取任务组奖励（位于顶部描述与 "到期" 之间的奖励卡/图标/文本）
+  const groupRewards = [];
+  const seenGroup = new Set();
+  const pushGroupReward = (rname, rsrc, rkind) => {
+    const clean = (rname || '').replace(/^(?:进化解锁|卡包|代币|赛季积分|物品)\s*/i, '').trim();
+    if (!clean || clean === name || seenGroup.has(clean.toLowerCase())) return;
+    seenGroup.add(clean.toLowerCase());
+    groupRewards.push({
+      name: clean,
+      icon_url: rsrc || '',
+      kind: rkind || classifyReward(clean, rsrc)
+    });
+  };
+
+  // 定位顶部主任务卡片中 "描述" 到 "到期" 之间的行
+  const descIdx = description ? lines.findIndex(l => l === description) : -1;
+  const expIdx = expiry ? lines.findIndex(l => l === expiry) : -1;
+  if (descIdx >= 0 && expIdx > descIdx && expIdx - descIdx <= 14) {
+    const topSlice = lines.slice(descIdx + 1, expIdx);
+    const imgByAlt = {};
+    Array.from(main.querySelectorAll('img')).forEach((img) => {
+      const a = (img.alt || '').trim().toLowerCase();
+      if (a) imgByAlt[a] = img.currentSrc || img.src || '';
+    });
+    for (const t of topSlice) {
+      if (t === name || t === description || /^新$/.test(t)) continue;
+      if (t.length >= 2 && t.length <= 48) {
+        const src = imgByAlt[t.toLowerCase()] || '';
+        pushGroupReward(t, src, classifyReward(t, src));
+      }
+    }
+  }
+
+  // 提取子任务行（兼容图标奖励 + 纯文本代币/组合包/SP 奖励）
   const subObjectives = [];
   const rows = Array.from(main.querySelectorAll('li, article, tr, div')).filter((el) => {
+    if (el.closest('header, nav, footer')) return false;
     const h = el.querySelector('h2, h3, h4, strong');
     const p = el.querySelector('p');
-    return h && p && el.innerText.length >= 15 && el.innerText.length <= 500;
+    return h && p && el.innerText.length >= 12 && el.innerText.length <= 520;
   });
   const leafRows = rows.filter((el) => !rows.some((o) => o !== el && el.contains(o)));
 
@@ -735,37 +808,42 @@ EXTRACT_OBJ_DETAIL_JS = r"""
     if (!sname || sname === name) continue;
 
     const rwList = [];
-    row.querySelectorAll('img').forEach((img) => {
+    const seenSubRw = new Set();
+    const addSubRw = (rname, rsrc, rkind) => {
+      const clean = (rname || '').trim();
+      if (!clean || clean === sname || clean === sdesc) return;
+      const key = clean.toLowerCase();
+      if (seenSubRw.has(key)) return;
+      seenSubRw.add(key);
+      rwList.push({ name: clean, icon_url: rsrc || '', kind: rkind || classifyReward(clean, rsrc) });
+    };
+
+    // 先收集行内带 alt 的官方奖励图
+    const rowImgs = Array.from(row.querySelectorAll('img'));
+    rowImgs.forEach((img) => {
       const alt = (img.alt || '').trim();
       const src = img.currentSrc || img.src || '';
-      if (alt) {
-        rwList.push({ name: alt, icon_url: src, kind: classifyReward(alt, src) });
-      }
+      if (alt) addSubRw(alt, src, classifyReward(alt, src));
     });
-    // 兜底检查 SP/XP 文本
-    const spMatch = (row.innerText || '').match(/(\d[\d,]*\s*(?:SP|XP|赛季积分))/i);
-    if (spMatch && !rwList.some(r => r.kind === 'sp')) {
-      rwList.push({ name: spMatch[1].trim(), icon_url: '', kind: 'sp' });
+
+    // 再扫描行内剩余文本行，捕获无 alt 的代币（如 "25 PL Barclaysmen 代币"）、组合包、SP 等奖励
+    const rowLines = (row.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    for (const rl of rowLines) {
+      if (rl === sname || rl === sdesc) continue;
+      if (isRewardTextLine(rl)) {
+        // 尝试关联同行中的小图标
+        const fallbackImg = rowImgs.find(img => !(img.alt || '').trim());
+        const src = fallbackImg ? (fallbackImg.currentSrc || fallbackImg.src || '') : '';
+        addSubRw(rl, src, classifyReward(rl, src));
+      }
     }
+
     subObjectives.push({
       name: sname,
       description: sdesc,
       rewards: rwList
     });
   }
-
-  // 任务组奖励（页面顶部奖励区）
-  const groupRewards = [];
-  const seenGroup = new Set();
-  const topArea = h1 ? (h1.closest('section, header, div')?.parentElement || main) : main;
-  Array.from(topArea.querySelectorAll('img')).slice(0, 8).forEach((img) => {
-    const alt = (img.alt || '').trim();
-    const src = img.currentSrc || img.src || '';
-    if (alt && !seenGroup.has(alt) && src !== iconUrl) {
-      seenGroup.add(alt);
-      groupRewards.push({ name: alt, icon_url: src, kind: classifyReward(alt, src) });
-    }
-  });
 
   return {
     name,
@@ -800,97 +878,141 @@ EXTRACT_EVO_DETAIL_JS = r"""
   const fullText = main.innerText || '';
   const lines = fullText.split('\n').map(s => s.trim()).filter(Boolean);
 
-  // 费用（金币 & FC Points）
+  // 费用（严格同行匹配，修复 "40,000 FC 金币" 误匹配为点券的 bug）
   let coins = 0;
   let points = 0;
-  const coinM = fullText.match(/([\d,]+)\s*(?:金币|Coins)/i);
-  if (coinM) coins = parseInt(coinM[1].replace(/,/g, ''), 10) || 0;
-  const ptM = fullText.match(/([\d,]+)\s*(?:FC\s*Points?|积分|点券|FP)/i);
-  if (ptM) points = parseInt(ptM[1].replace(/,/g, ''), 10) || 0;
-
-  // 可重复次数
-  let repeatableCount = 1;
-  const repM = fullText.match(/(?:可重复|Repeatable)\s*[×x:]?\s*(\d+)/i);
-  if (repM) repeatableCount = parseInt(repM[1], 10) || 1;
-
-  // 有效期（剩余时间 + 到期日期）
-  let unlockExpiry = '';
-  let completeExpiry = '';
-  for (let i = 0; i < Math.min(lines.length, 80); i++) {
-    const line = lines[i];
-    const nextLine = lines[i + 1] || '';
-    if (!unlockExpiry && /^(提交截止|解锁截止|解锁|领取|Unlock)$/i.test(line) && nextLine) {
-      unlockExpiry = nextLine;
-    } else if (!unlockExpiry && /(提交截止|解锁|领取|Unlock)/i.test(line) && /(天|小时|202\d|\d{1,2}\/\d{1,2})/i.test(line)) {
-      unlockExpiry = line;
-    } else if (!completeExpiry && /^(到期|过期|Expires)$/i.test(line) && nextLine) {
-      completeExpiry = nextLine;
-    } else if (!completeExpiry && /(到期|剩余|结束|Expires|Ends)/i.test(line) && line.length <= 48) {
-      completeExpiry = line;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const next = lines[i + 1] || '';
+    if (!coins) {
+      const cm = l.match(/([\d,]+)[ \t]*(?:FC[ \t]*)?(?:金币|Coins)\b/i);
+      if (cm) coins = parseInt(cm[1].replace(/,/g, ''), 10) || 0;
+      else if (/^金币费用$/i.test(l) && /^[\d,]+$/.test(next)) coins = parseInt(next.replace(/,/g, ''), 10) || 0;
+    }
+    if (!points) {
+      const pm = l.match(/([\d,]+)[ \t]*(?:FC[ \t]*Points?|Points|FP|点券)\b/i);
+      if (pm) points = parseInt(pm[1].replace(/,/g, ''), 10) || 0;
+      else if (/^FC\s*Points\s*费用$/i.test(l) && /^[\d,]+$/.test(next)) points = parseInt(next.replace(/,/g, ''), 10) || 0;
     }
   }
 
-  // 球员要求（键值对）
+  // 可重复次数
+  let repeatableCount = 1;
+  const repM = fullText.match(/(?:可重复|Repeatable)[ \t]*[×x:]?[ \t]*(\d+)/i);
+  if (repM) repeatableCount = parseInt(repM[1], 10) || 1;
+
+  // 有效期（全页扫描，兼容 "详情 -> 提交截止 -> 10天后 -> 到期 -> 17天后"）
+  let unlockExpiry = '';
+  let completeExpiry = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const nextLine = lines[i + 1] || '';
+    if (!unlockExpiry && /^(提交截止|解锁截止|解锁|领取|Unlock)$/i.test(line) && nextLine && /(天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
+      unlockExpiry = nextLine;
+    } else if (!unlockExpiry && /(提交截止|解锁截止)[：:]\s*(.+)/.test(line)) {
+      unlockExpiry = line.replace(/^(提交截止|解锁截止)[：:]\s*/, '').trim();
+    } else if (!completeExpiry && /^(到期|过期|Expires)$/i.test(line) && nextLine && /(天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
+      completeExpiry = nextLine;
+    } else if (!completeExpiry && /^(到期|过期)[：:]\s*(.+)/.test(line)) {
+      completeExpiry = line.replace(/^(到期|过期)[：:]\s*/, '').trim();
+    }
+  }
+
+  // 球员要求（严格只取最内层 2-child 叶子节点，彻底消除外层合并重复行）
   const requirements = [];
   const reqSection = Array.from(main.querySelectorAll('section, div')).find((el) => {
     const h = el.querySelector('h2, h3, h4');
-    return h && /(球员要求|要求|Eligibility|Requirements)/i.test(h.innerText || '') && el.innerText.length < 1500;
+    return h && /(球员要求|Eligibility|Requirements)/i.test(h.innerText || '') && el.innerText.length < 1500;
   });
   if (reqSection) {
-    const items = Array.from(reqSection.querySelectorAll('li, tr, div')).filter((el) => {
-      return el.children.length === 2 && el.innerText.trim().length > 2 && el.innerText.trim().length < 60;
+    const candidateRows = Array.from(reqSection.querySelectorAll('li, tr, div')).filter((el) => {
+      if (el.children.length !== 2) return false;
+      const k = (el.children[0].innerText || '').trim();
+      const v = (el.children[1].innerText || '').trim();
+      return k && v && !k.includes('\n') && !v.includes('\n') && k.length <= 20 && v.length <= 24;
     });
+    const leafRows = candidateRows.filter((el) => !candidateRows.some((o) => o !== el && el.contains(o)));
     const seenReq = new Set();
-    for (const it of items) {
+    for (const it of leafRows) {
       const k = (it.children[0].innerText || '').trim();
       const v = (it.children[1].innerText || '').trim();
-      if (k && v && !seenReq.has(k + v)) {
-        seenReq.add(k + v);
+      if (k && v && !seenReq.has(k + '|' + v)) {
+        seenReq.add(k + '|' + v);
         requirements.push({ label: k, value: v });
       }
     }
   }
 
-  // 升级项目（包含属性增量、上限、比赛风格+ 与 比赛风格 图标）
+  // 升级项目（锁定 "进化升级" / "总升级" 区块）
   const upgrades = [];
   const upgSection = Array.from(main.querySelectorAll('section, div')).find((el) => {
     const h = el.querySelector('h2, h3, h4');
-    return h && /(总升级|升级|Upgrades|Total Upgrades)/i.test(h.innerText || '') && el.innerText.length < 3000;
+    return h && /^(进化升级|总升级|Total Upgrades|Upgrades)$/i.test((h.innerText || '').trim()) && el.innerText.length < 3000;
+  }) || Array.from(main.querySelectorAll('section, div')).find((el) => {
+    const h = el.querySelector('h2, h3, h4');
+    return h && /(进化升级|总升级|升级|Upgrades)/i.test(h.innerText || '') && el.innerText.length < 3000;
   }) || main;
 
   const seenUpg = new Set();
 
-  // 1. 比赛风格图标项（兼容空 alt、title/aria-label、a[href*="/playstyles/"] 以及纯图标进化如“严寒零度射门”）
-  Array.from(upgSection.querySelectorAll('img')).forEach((img) => {
-    const src = img.currentSrc || img.src || '';
-    if (!src || /logo|avatar|flag|club|league|nation|player|card/i.test(src)) return;
-    const r = img.getBoundingClientRect();
-    const isPlaystyleSrc = /playstyle|trait/i.test(src) || /playstyle/i.test(img.className || '');
-    const isIconSize = (r.width >= 12 && r.width <= 52 && r.height >= 12 && r.height <= 52);
-    if (!isPlaystyleSrc && !isIconSize) return;
+  const serializeSvg = (svgEl) => {
+    if (!svgEl) return '';
+    try {
+      const clone = svgEl.cloneNode(true);
+      clone.setAttribute('width', '19');
+      clone.setAttribute('height', '19');
+      clone.removeAttribute('class');
+      return clone.outerHTML;
+    } catch (e) {
+      return '';
+    }
+  };
 
-    const container = img.closest('a, button, li, div, span') || img.parentElement;
-    const linkHref = (img.closest('a')?.getAttribute('href') || '');
-    const rawTxt = (container?.innerText || '').replace(/\s+/g, ' ').trim();
+  // 1. 比赛风格图标项（优先提取 inline SVG 或官方 img，精准识别金标 PlayStyle+ 与上限数字）
+  const psCandidates = Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label], img'));
+  for (const node of psCandidates) {
+    const isImg = node.tagName === 'IMG';
+    const img = isImg ? node : node.querySelector('img');
+    const svg = isImg ? null : node.querySelector('svg');
+    if (!img && !svg) continue;
+
+    const src = img ? (img.currentSrc || img.src || '') : '';
+    if (src && /logo|avatar|flag|club|league|nation|player|card/i.test(src)) continue;
+
+    const container = node.closest('a, button, li, div, span') || node.parentElement;
+    const linkHref = (node.closest('a')?.getAttribute('href') || '');
     const attrLabel = (
-      img.alt ||
-      img.title ||
-      img.getAttribute('aria-label') ||
-      container?.getAttribute('title') ||
-      container?.getAttribute('aria-label') ||
-      container?.getAttribute('data-tooltip') ||
-      container?.getAttribute('data-tippy-content') ||
-      ''
+      (img?.alt || '') ||
+      (node.getAttribute('title') || '') ||
+      (node.getAttribute('aria-label') || '') ||
+      (container?.getAttribute('title') || '') ||
+      (container?.getAttribute('aria-label') || '') ||
+      (container?.getAttribute('data-tooltip') || '') ||
+      (container?.getAttribute('data-tippy-content') || '')
     ).trim();
+
+    if (/复制|分享|收藏|关闭|返回|提示|帮助|上限|Max/i.test(attrLabel)) continue;
+
+    const rawTxt = (container?.innerText || '').replace(/\s+/g, ' ').trim();
     const hrefSlugM = linkHref.match(/\/playstyles\/([^/?#]+)/i);
     const fileStemM = src.match(/\/([^/?#.]+)\.(?:png|webp|svg)/i);
     const fallbackKey = (hrefSlugM ? hrefSlugM[1] : (fileStemM ? fileStemM[1] : '')).trim();
 
-    const isPlus = /plus|\+|_p\b|gold/i.test(src) || /\+/.test(rawTxt) || /plus|\+/i.test(attrLabel) || /plus/i.test(linkHref);
+    // 若既不是 playstyles 链接/图片，也没有有效的 attrLabel，则跳过
+    if (!hrefSlugM && !/playstyle|trait/i.test(src) && !attrLabel) continue;
+
+    const svgHtml = serializeSvg(svg);
+    const clsAndStyle = (
+      (node.className?.toString?.() || '') + ' ' +
+      (container?.className?.toString?.() || '') + ' ' +
+      svgHtml + ' ' + src + ' ' + attrLabel + ' ' + linkHref + ' ' + rawTxt
+    );
+    const isPlus = /plus|\+|gold|yellow|amber|#eab308|#facc15|#f59e0b|#ffd/i.test(clsAndStyle);
     const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
     const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
     const label = attrLabel || textLabel || fallbackKey;
-    const key = `ps|${isPlus}|${label}|${src}`;
+    const key = `ps|${label}`;
+
     if (label && !seenUpg.has(key)) {
       seenUpg.add(key);
       upgrades.push({
@@ -899,37 +1021,10 @@ EXTRACT_EVO_DETAIL_JS = r"""
         raw_key: fallbackKey,
         delta: '',
         cap: capM ? capM[1] : '',
-        icon_url: src
+        icon_url: src,
+        icon_svg: svgHtml
       });
     }
-  });
-
-  // 1b. 兜底查找带 title/aria-label/playstyles 链接的 SVG 比赛风格图标
-  if (upgrades.length === 0) {
-    Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label]')).forEach((el) => {
-      if (!el.querySelector('svg, img')) return;
-      const href = el.getAttribute('href') || '';
-      const attrLabel = (el.getAttribute('title') || el.getAttribute('aria-label') || '').trim();
-      const rawTxt = (el.innerText || '').replace(/\s+/g, ' ').trim();
-      if (!attrLabel && !href.includes('/playstyles/')) return;
-      if (/复制|分享|收藏|关闭|返回|提示|帮助/i.test(attrLabel)) return;
-      const slugM = href.match(/\/playstyles\/([^/?#]+)/i);
-      const label = attrLabel || (slugM ? slugM[1] : '');
-      const isPlus = /plus|\+/i.test(label + ' ' + href + ' ' + rawTxt);
-      const capM = rawTxt.match(/(\d+)\s*$/);
-      const key = `pssvg|${isPlus}|${label}`;
-      if (label && !seenUpg.has(key)) {
-        seenUpg.add(key);
-        upgrades.push({
-          kind: isPlus ? 'ps_plus' : 'ps_base',
-          label,
-          raw_key: slugM ? slugM[1] : '',
-          delta: '',
-          cap: capM ? capM[1] : '',
-          icon_url: ''
-        });
-      }
-    });
   }
 
   // 2. 属性/总评/花式/逆足增量项（兼容 FUT.GG 实际格式：OVR+2 88 / 沉着+3 86 / SM+1 4）
@@ -957,7 +1052,7 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   });
 
-  // 3. 兜底提取纯文本行中的增量（防止 FUT.GG 使用扁平文本节点）
+  // 3. 兜底提取纯文本行中的增量
   if (upgrades.length === 0) {
     const upgLines = (upgSection.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
     for (const line of upgLines) {
@@ -1060,6 +1155,7 @@ def scrape_detail_items(
     slugs: list[str],
     img_cache: dict[str, str],
     ps_dict: dict[str, dict[str, str]],
+    fallback_icons: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     js_map = {
@@ -1081,7 +1177,9 @@ def scrape_detail_items(
             detail["slug"] = slug
             detail["url"] = zh_url
 
-            # 将官方图片/图标内联为 base64，保证离线渲染零裂图
+            # 将官方图片/图标内联为 base64，保证离线渲染零裂图（若详情页未抓到主图，回退列表缩略图）
+            if not detail.get("icon_url") and fallback_icons and fallback_icons.get(slug):
+                detail["icon_url"] = fallback_icons[slug]
             if detail.get("icon_url"):
                 detail["icon_data_uri"] = fetch_image_as_data_uri(page, detail["icon_url"], img_cache)
 
@@ -1630,11 +1728,13 @@ def render_evo_card_html(item: dict[str, Any]) -> str:
         if kind in ("ps_plus", "ps_base"):
             cls = "upg-chip ps-plus" if kind == "ps_plus" else "upg-chip ps-base"
             icon_uri = upg.get("icon_data_uri") or ""
-            ico_inner = (
-                f'<img src="{icon_uri}" alt="{label}"/>'
-                if icon_uri
-                else ('<span style="font-size:11px;font-weight:900;">★+</span>' if kind == "ps_plus" else '<span style="font-size:11px;font-weight:900;">★</span>')
-            )
+            icon_svg = upg.get("icon_svg") or ""
+            if icon_uri:
+                ico_inner = f'<img src="{icon_uri}" alt="{label}"/>'
+            elif icon_svg and icon_svg.strip().startswith("<svg"):
+                ico_inner = icon_svg
+            else:
+                ico_inner = '<span style="font-size:11px;font-weight:900;">★+</span>' if kind == "ps_plus" else '<span style="font-size:11px;font-weight:900;">★</span>'
             suffix = "+" if kind == "ps_plus" and not label.endswith("+") else ""
             upg_chips.append(
                 f'<span class="{cls}"><span class="ps-ico-wrap">{ico_inner}</span>{label}{suffix}{cap_html}</span>'
@@ -1922,7 +2022,7 @@ def run_single_poll(
     extracted: dict[str, list[dict[str, Any]]] = {}
     for cat in ("sbc", "objectives", "evolutions"):
         if target_slugs[cat]:
-            extracted[cat] = scrape_detail_items(page, cat, target_slugs[cat], img_cache, ps_dict)
+            extracted[cat] = scrape_detail_items(page, cat, target_slugs[cat], img_cache, ps_dict, {x['slug']: x.get('img_url', '') for x in zh_data[cat]})
         else:
             extracted[cat] = []
 
