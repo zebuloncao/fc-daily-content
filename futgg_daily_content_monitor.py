@@ -2874,14 +2874,21 @@ def run_single_poll(
             # 进化测试模式多抓若干候选，过滤掉纯外观/卡面稀有度进化后仍可补足 FORCE_TEST_COUNT 项
             desired = FORCE_TEST_COUNT + 8 if cat == "evolutions" else FORCE_TEST_COUNT
             picked = list(zh_slugs[cat][:desired])
-            if len(picked) < desired:
-                extra = scrape_whats_new(page, cat_list_urls[cat]).get(cat, [])
+            page_num = 1
+            while len(picked) < desired and page_num <= 5:
+                list_url = cat_list_urls[cat] if page_num == 1 else f"{cat_list_urls[cat]}?page={page_num}"
+                extra = scrape_whats_new(page, list_url).get(cat, [])
+                added_this_page = 0
                 for item in extra:
                     if item["slug"] not in picked:
                         picked.append(item["slug"])
                         zh_data[cat].append(item)
+                        added_this_page += 1
                     if len(picked) >= desired:
                         break
+                if added_this_page == 0:
+                    break
+                page_num += 1
             target_slugs[cat] = picked
     else:
         for cat in ("sbc", "objectives", "evolutions"):
