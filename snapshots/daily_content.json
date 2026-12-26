@@ -35,6 +35,18 @@
     "sbc/challenges/27-330-winter-wildcards-christmas-flash-challenge": {
       "name": "冬季外卡圣诞闪耀挑战",
       "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/players/27-315-bukayo-saka": {
+      "name": "Bukayo Saka",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "sbc/players/27-300-cavan-sullivan": {
+      "name": "Cavan Sullivan",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "sbc/upgrades/27-338-1-of-3-86-base-or-ultimate-scream-hero-player-pick": {
+      "name": "86+ 基础或 Ultimate Scream 英雄球员 3 选 1",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
     }
   },
   "objectives": {
@@ -53,6 +65,14 @@
     "objectives/campaigns/305-festive-cheer": {
       "name": "节日欢庆",
       "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "objectives/campaigns/292-silver-stars": {
+      "name": "白银之星",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "objectives/fc-pro/321-fc-pro-bonus": {
+      "name": "FC Pro 奖励",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
     }
   },
   "evolutions": {
@@ -77,7 +97,21 @@
       "name": "绿色烟花",
       "first_seen_at": "2026-12-26T20:41:06+08:00",
       "skipped_cosmetic": true
+    },
+    "evolutions/2785-inside-the-storm": {
+      "name": "风暴之内",
+      "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "evolutions/2784-match-spark": {
+      "name": "比赛星火",
+      "first_seen_at": "2026-12-27T02:13:34+08:00",
+      "skipped_cosmetic": true
+    },
+    "evolutions/2783-golden-stars": {
+      "name": "金星战士",
+      "first_seen_at": "2026-12-27T02:13:34+08:00",
+      "skipped_cosmetic": true
     }
   },
-  "updated_at": "2026-12-26T20:41:06+08:00"
+  "updated_at": "2026-12-27T02:13:34+08:00"
 }
