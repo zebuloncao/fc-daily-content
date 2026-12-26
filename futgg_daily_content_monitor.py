@@ -190,18 +190,18 @@ def block_ads_route(route: Route) -> None:
 def resolve_uk_polling_window(dt_uk: datetime) -> dict[str, Any] | None:
     """
     根据当前英国当地时间（Europe/London）判断是否处于目标轮询窗口（含提前 15 分钟预热期）。
-    - 每日下午窗口：18:01 - 18:17，每 2 分钟轮询一次（9 轮）
+    - 每日下午窗口：18:01 - 18:11，每 2 分钟轮询一次（6 轮）
     - 每周四上午窗口：周四 08:01 - 08:31，每 5 分钟轮询一次（7 轮）
-    若为 GitHub Actions 双小时 UTC Cron 的非目标季节触发，返回 None（静默退出）。
+    若为双小时 UTC Cron 的非目标季节触发，返回 None（静默退出）。
     """
     day_base = dt_uk.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    # 窗口 1：每日 18:01 - 18:17（接受 17:45 - 18:22 触发进入）
+    # 窗口 1：每日 18:01 - 18:11（接受 17:45 - 18:16 触发进入）
     daily_start = day_base.replace(hour=18, minute=1)
-    daily_end = day_base.replace(hour=18, minute=17)
-    if day_base.replace(hour=17, minute=45) <= dt_uk <= day_base.replace(hour=18, minute=22):
+    daily_end = day_base.replace(hour=18, minute=11)
+    if day_base.replace(hour=17, minute=45) <= dt_uk <= day_base.replace(hour=18, minute=16):
         return {
-            "name": "每日 18:01-18:17 (UK)",
+            "name": "每日 18:01-18:11 (UK)",
             "start": daily_start,
             "end": daily_end,
             "interval_sec": 120,
