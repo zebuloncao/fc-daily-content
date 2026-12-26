@@ -963,24 +963,6 @@ EXTRACT_OBJ_DETAIL_JS = r"""
   const name = cleanTitle(h1 ? h1.innerText : '');
 
   let iconUrl = '';
-  const heroImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
-    if (img.closest('header, nav, footer, table')) return false;
-    const src = img.currentSrc || img.src || '';
-    const r = img.getBoundingClientRect();
-    if (!src || r.width < 32 || r.height < 32) return false;
-    const ratio = r.width / Math.max(1, r.height);
-    if (ratio > 2.2 || ratio < 0.35) return false;
-    return !/logo|avatar|banner|ad|flag|nation|league|club/i.test(src);
-  });
-  if (heroImgs.length > 0) {
-    const h1Top = h1 ? h1.getBoundingClientRect().top : 0;
-    heroImgs.sort((a, b) => {
-      const da = Math.abs(a.getBoundingClientRect().top - h1Top);
-      const db = Math.abs(b.getBoundingClientRect().top - h1Top);
-      return da - db;
-    });
-    iconUrl = heroImgs[0].currentSrc || heroImgs[0].src || '';
-  }
 
   let description = '';
   if (h1 && h1.parentElement) {
@@ -1157,6 +1139,35 @@ EXTRACT_OBJ_DETAIL_JS = r"""
 
   // 过滤掉任务组奖励栏中形如 "共 1,500" / 纯汇总子任务积分的重复项（不删真正的任务组完成奖励）
   const cleanGroupRewards = groupRewards.filter((rw) => !/^(?:赛季积分\s*共|共\s*\d+)/i.test(rw.name || ''));
+
+  // 严格按优先级确定目标主图标（绝不抓取子任务行里的球员卡）：
+  // 1) 优先从顶部非子任务区域获取任务组官方图标（排除 leafRows 子任务容器）
+  const topOnlyImgs = Array.from(main.querySelectorAll('img')).filter((img) => {
+    if (img.closest('header, nav, footer, table')) return false;
+    if (leafRows.some(row => row.contains(img))) return false;
+    const src = img.currentSrc || img.src || '';
+    const r = img.getBoundingClientRect();
+    if (!src || r.width < 20 || r.height < 20) return false;
+    const ratio = r.width / Math.max(1, r.height);
+    if (ratio > 2.2 || ratio < 0.35) return false;
+    return !/logo|avatar|banner|ad|flag|nation|league|club/i.test(src);
+  });
+  const groupRwIcon = (
+    cleanGroupRewards.find(rw => rw.icon_url && rw.kind !== 'sp')?.icon_url ||
+    cleanGroupRewards.find(rw => rw.icon_url)?.icon_url ||
+    ''
+  );
+  if (groupRwIcon) {
+    iconUrl = groupRwIcon;
+  } else if (topOnlyImgs.length > 0) {
+    const h1Top = h1 ? h1.getBoundingClientRect().top : 0;
+    topOnlyImgs.sort((a, b) => {
+      const da = Math.abs(a.getBoundingClientRect().top - h1Top);
+      const db = Math.abs(b.getBoundingClientRect().top - h1Top);
+      return da - db;
+    });
+    iconUrl = topOnlyImgs[0].currentSrc || topOnlyImgs[0].src || '';
+  }
 
   return {
     name,
@@ -1974,43 +1985,26 @@ body {
 .ico-sp { background: #f3e8ff; color: #7e22ce; }
 
 .media-top { display: flex; gap: 13px; align-items: flex-start; }
-.sbc-icon-box {
-  width: 60px; height: 70px; border-radius: 10px; flex-shrink: 0;
+.sbc-icon-box, .obj-icon-box {
+  width: 78px; height: 92px; border-radius: 12px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  overflow: hidden; border: 1px solid #d1d9d6;
+  padding: 6px; overflow: hidden;
+  border: 1px solid #2d3446;
   background: linear-gradient(155deg, #161922 0%, #272c3d 100%);
   color: #facc15;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
 }
-.sbc-icon-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sbc-icon-box.is-player-card {
-  width: 68px; height: 92px; border-radius: 0;
-  border: none; background: transparent; overflow: visible;
-}
-.sbc-icon-box.is-player-card img {
-  width: 100%; height: 100%; object-fit: contain; display: block;
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.2));
-}
-.obj-icon-box {
-  width: 62px; height: 62px; border-radius: 12px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  padding: 5px; overflow: hidden;
-  border: 1px solid #e2e8e5;
-  background: linear-gradient(160deg, #f8faf9 0%, #eef2f0 100%);
-  color: #065f46;
-}
-.obj-icon-box img {
+.sbc-icon-box img, .obj-icon-box img {
   max-width: 100%; max-height: 100%;
   width: auto; height: auto;
   object-fit: contain; display: block;
-  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
 }
-.obj-icon-box.is-player-card {
-  width: 68px; height: 92px; border-radius: 0; padding: 0;
-  border: none; background: transparent; overflow: visible;
+.sbc-icon-box.is-player-card, .obj-icon-box.is-player-card {
+  padding: 3px;
 }
-.obj-icon-box.is-player-card img {
+.sbc-icon-box.is-player-card img, .obj-icon-box.is-player-card img {
   width: 100%; height: 100%; object-fit: contain; display: block;
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.2));
 }
 .media-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .card-head-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
