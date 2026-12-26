@@ -1632,7 +1632,34 @@ def capture_player_card_data_uri(page: Page, on_player_detail_page: bool = False
                 if (b.score !== a.score) return b.score - a.score;
                 return a.area - b.area;
               });
-              const winner = candidates[0].el;
+              let winner = candidates[0].el;
+              // 进一步向内收缩到紧贴卡面底图（shellImg）的纯球员卡容器，彻底排除卡面下方的比赛风格图标行和评分/点赞栏
+              const shellImgs = Array.from(winner.querySelectorAll('img')).filter((img) => {
+                const ir = img.getBoundingClientRect();
+                return ir.width >= 55 && ir.height >= 75 && (ir.height / Math.max(1, ir.width)) >= 1.1;
+              });
+              if (shellImgs.length > 0) {
+                shellImgs.sort((a, b) => {
+                  const ra = a.getBoundingClientRect();
+                  const rb = b.getBoundingClientRect();
+                  return (rb.width * rb.height) - (ra.width * ra.height);
+                });
+                const shellRect = shellImgs[0].getBoundingClientRect();
+                // 从 shellImg 向上找最贴合卡面本身高度（<= shellRect.height * 1.10）且含六维/总评的容器
+                let cur = shellImgs[0].parentElement;
+                let tight = null;
+                while (cur && cur !== winner.parentElement) {
+                  const cr = cur.getBoundingClientRect();
+                  const ctxt = (cur.innerText || '').trim();
+                  const hasCardText = /\bPAC\b|\bDIV\b/.test(ctxt) || /\b\d{2}\b/.test(ctxt);
+                  if (cr.width >= shellRect.width * 0.92 && cr.height <= shellRect.height * 1.12 && hasCardText) {
+                    tight = cur;
+                  }
+                  if (cr.height > shellRect.height * 1.15) break;
+                  cur = cur.parentElement;
+                }
+                if (tight) winner = tight;
+              }
               winner.setAttribute('data-fcinfo-player-card', '1');
               const wImgs = Array.from(winner.querySelectorAll('img'));
               await Promise.all(wImgs.map(img => img.decode().catch(() => {})));
@@ -1961,8 +1988,11 @@ body {
   margin-top: 2px;
   padding: 6px 10px;
   border-radius: 8px;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 6px 8px;
+}
+.group-reward-bar.inline-reward .reward-chips {
+  justify-content: flex-end;
 }
 .group-reward-label { font-size: 12px; font-weight: 800; color: #065f46; white-space: nowrap; }
 .reward-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1999,6 +2029,12 @@ body {
   width: auto; height: auto;
   object-fit: contain; display: block;
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
+}
+.sbc-icon-box:not(.is-player-card) {
+  padding: 0;
+}
+.sbc-icon-box:not(.is-player-card) img {
+  transform: scale(1.3);
 }
 .sbc-icon-box.is-player-card, .obj-icon-box.is-player-card {
   padding: 3px;
