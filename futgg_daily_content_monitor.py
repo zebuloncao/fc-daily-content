@@ -1887,15 +1887,11 @@ def scrape_whats_new(page: Page, url: str) -> dict[str, list[dict[str, str]]]:
 
 
 def normalize_reward_label(name: str, kind: str) -> tuple[str, str]:
-    """统一奖励类型与文案：进化奖励带「进化」，球员奖励在名字右侧带「球员」。"""
+    """保留 FUT.GG 原始奖励文案，仅规整空白与兜底分类（不追加「球员/进化」后缀）。"""
     clean = (name or "").strip()
     eff_kind = kind or "pack"
     if eff_kind != "evo" and clean and is_likely_player_name(clean):
         eff_kind = "player"
-    if eff_kind == "evo" and clean and "进化" not in clean:
-        return f"{clean} 进化", eff_kind
-    if eff_kind == "player" and clean and "球员" not in clean and not re.search(r"(组合包|卡包|挑选|升级|Pack|Pick)", clean, re.I):
-        return f"{clean} 球员", eff_kind
     return clean, eff_kind
 
 
