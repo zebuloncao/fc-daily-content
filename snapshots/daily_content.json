@@ -1,0 +1,83 @@
+{
+  "sbc": {
+    "sbc/players/27-314-uli-hoeness": {
+      "name": "Uli Hoeneß",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/players/27-313-el-shaarawy": {
+      "name": "El Shaarawy",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/players/27-312-joao-pedro": {
+      "name": "João Pedro",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/upgrades/27-345-1-of-3-86-campaign-mix-player-pick": {
+      "name": "86+ 活动混合球员 3 选 1",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/upgrades/27-342-83-totw-1-15-upgrade": {
+      "name": "83+ TOTW 1-15 升级",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/upgrades/27-337-daily-login-upgrade": {
+      "name": "每日登录升级",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/upgrades/27-320-tradeable-10x-81-upgrade": {
+      "name": "可交易的 10 名 81+ 球员升级",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/upgrades/27-299-86-campaign-mix-upgrade": {
+      "name": "86+ 活动混合升级",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "sbc/challenges/27-330-winter-wildcards-christmas-flash-challenge": {
+      "name": "冬季外卡圣诞闪耀挑战",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    }
+  },
+  "objectives": {
+    "objectives/fc-pro/250-the-top-500-fc-pro-open-cup-2": {
+      "name": "The Top 500: FC Pro Open Cup 2",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "objectives/campaigns/303-winter-wildcards-daily-login-completionist": {
+      "name": "冬季外卡每日登录完美主义者",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "objectives/campaigns/304-formation-champions-objective-ii": {
+      "name": "阵型冠军目标 II",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "objectives/campaigns/305-festive-cheer": {
+      "name": "节日欢庆",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    }
+  },
+  "evolutions": {
+    "evolutions/2782-frozen-backline-iii": {
+      "name": "冰封后防 III",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "evolutions/2781-winter-wind": {
+      "name": "凛冬之风",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "evolutions/2780-sub-zero-strike": {
+      "name": "严寒零度射门",
+      "first_seen_at": "2026-12-26T20:41:06+08:00"
+    },
+    "evolutions/2779-winter-wildcards-regular-badge": {
+      "name": "冬季外卡普通队徽",
+      "first_seen_at": "2026-12-26T20:41:06+08:00",
+      "skipped_cosmetic": true
+    },
+    "evolutions/2778-green-fireworks": {
+      "name": "绿色烟花",
+      "first_seen_at": "2026-12-26T20:41:06+08:00",
+      "skipped_cosmetic": true
+    }
+  },
+  "updated_at": "2026-12-26T20:41:06+08:00"
+}
