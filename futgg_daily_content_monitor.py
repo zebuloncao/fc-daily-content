@@ -1312,12 +1312,13 @@ EXTRACT_EVO_DETAIL_JS = r"""
 
   // 1. 比赛风格图标项（仅在 upgSection 内扫描，绝不碰导航栏；通过计算色值精准识别金标 PlayStyle+）
   const isGoldRgb = (rgbStr) => {
-    const m = (rgbStr || '').match(/rgb\((\d+),\s*(\d+),\s*(\d+)/i);
+    const m = (rgbStr || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
     if (!m) return false;
     const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
-    return r >= 180 && g >= 130 && b <= 120;
+    return r >= 170 && g >= 120 && b <= 130 && (r - b) >= 40;
   };
 
+  const psMatchedNodes = [];
   if (upgSection) {
     const psCandidates = Array.from(upgSection.querySelectorAll('a[href*="/playstyles/"], [title], [aria-label], img'));
     for (const node of psCandidates) {
@@ -1373,42 +1374,19 @@ EXTRACT_EVO_DETAIL_JS = r"""
         svgHtml + ' ' + src + ' ' + attrLabel + ' ' + linkHref + ' ' + rawTxt
       );
       const isPlus = goldDetected || /plus|\+|gold|yellow|amber|#eab308|#facc15|#f59e0b|#ffd|#d9b/i.test(clsAndStyle);
-      let capVal = '';
-      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d{1,2})\s*$/i);
-      if (capM) {
-        capVal = capM[1];
-      } else {
-        let cur = container;
-        for (let d = 0; d < 3 && cur && cur !== upgSection; d++) {
-          const nextTxt = (cur.nextElementSibling?.innerText || '').trim();
-          const nm = nextTxt.match(/^(?:上限|Max\.?)?\s*(\d{1,2})$/i);
-          if (nm) {
-            capVal = nm[1];
-            break;
-          }
-          const curTxt = (cur.innerText || '').replace(/\s+/g, ' ').trim();
-          if (curTxt.length <= 24 && !/\+\d+/.test(curTxt)) {
-            const cm = curTxt.match(/(?:^|\s)(?:上限|Max\.?)?\s*(\d{1,2})\s*$/i);
-            if (cm) {
-              capVal = cm[1];
-              break;
-            }
-          }
-          cur = cur.parentElement;
-        }
-      }
       const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
       const label = attrLabel || textLabel || fallbackKey;
       const key = `ps|${label}`;
 
       if (label && !seenUpg.has(key)) {
         seenUpg.add(key);
+        psMatchedNodes.push(container || node);
         upgrades.push({
           kind: isPlus ? 'ps_plus' : 'ps_base',
           label,
           raw_key: fallbackKey,
           delta: '',
-          cap: capVal,
+          cap: '',
           icon_url: src,
           icon_svg: svgHtml
         });
@@ -1416,29 +1394,104 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   }
 
-  // 1b. 若比赛风格胶囊本身不含数字（FUT.GG 常把上限数字 "1"、"5" 放在特技图标组末尾），按独立上限数字回填
+  // 1b. 根据比赛风格行末尾上限标签的颜色精准匹配：金色上限 -> 比赛风格+，白色/非金色上限 -> 普通比赛风格
   if (upgSection) {
     const psPlusItems = upgrades.filter(u => u.kind === 'ps_plus');
     const psBaseItems = upgrades.filter(u => u.kind === 'ps_base');
-    if (psPlusItems.some(u => !u.cap) || psBaseItems.some(u => !u.cap)) {
-      const loneCaps = [];
-      const upgLines = (upgSection.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
-      for (const ln of upgLines) {
-        if (/^\d{1,2}(?:\s+\d{1,2})*$/.test(ln)) {
-          ln.split(/\s+/).forEach(tok => {
-            const n = parseInt(tok, 10);
-            if (n >= 1 && n <= 12) loneCaps.push(String(n));
-          });
+    if (psPlusItems.length > 0 || psBaseItems.length > 0) {
+      let psPlusCap = '';
+      let psBaseCap = '';
+
+      // 定位包含全部比赛风格图标且不含属性/位置文字的同行容器（包含右侧上限标签）
+      let psRow = null;
+      if (psMatchedNodes.length > 0) {
+        let cur = psMatchedNodes[0].parentElement;
+        while (cur && cur !== upgSection) {
+          const containsAll = psMatchedNodes.every(n => cur.contains(n));
+          const curTxt = (cur.innerText || '');
+          const hasNonPsText = /[+＋]\d+/.test(curTxt) || /\b(?:OVR|SM|WF|ST|CAM|CDM|CB|LB|RB|LM|RM|LW|RW|CM|CF|GK)\b/.test(curTxt);
+          if (containsAll && !hasNonPsText) {
+            psRow = cur;
+            let p = cur.parentElement;
+            for (let up = 0; up < 2 && p && p !== upgSection; up++) {
+              const pTxt = (p.innerText || '');
+              if (!/[+＋]\d+/.test(pTxt) && !/\b(?:OVR|SM|WF|ST|CAM|CDM|CB|LB|RB|LM|RM|LW|RW|CM|CF|GK)\b/.test(pTxt)) {
+                psRow = p;
+                p = p.parentElement;
+              } else {
+                break;
+              }
+            }
+            break;
+          }
+          cur = cur.parentElement;
         }
       }
-      if (psPlusItems.length > 0 && psBaseItems.length > 0 && loneCaps.length >= 2) {
-        psPlusItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
-        psBaseItems.forEach(u => { if (!u.cap) u.cap = loneCaps[1]; });
-      } else if (psPlusItems.length > 0 && psBaseItems.length === 0 && loneCaps.length >= 1) {
-        psPlusItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
-      } else if (psBaseItems.length > 0 && psPlusItems.length === 0 && loneCaps.length >= 1) {
-        psBaseItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
+      const capScope = psRow || upgSection;
+
+      const isGoldCapEl = (el) => {
+        const inspect = [el, ...Array.from(el.querySelectorAll('svg, path, polygon, rect, span'))];
+        if (el.parentElement && (el.parentElement.innerText || '').trim() === (el.innerText || '').trim()) {
+          inspect.push(el.parentElement);
+        }
+        for (const t of inspect) {
+          const cls = (t.className?.toString?.() || '') + ' ' + (t.getAttribute?.('style') || '');
+          if (/yellow|amber|gold|#eab308|#facc15|#f59e0b|#fbbf24|#fcd34d|#fde047/i.test(cls)) return true;
+          try {
+            const st = window.getComputedStyle(t);
+            if (isGoldRgb(st.color) || isGoldRgb(st.fill) || isGoldRgb(st.stroke)) return true;
+          } catch (e) {}
+        }
+        return false;
+      };
+
+      const capCandidates = Array.from(capScope.querySelectorAll('span, div, p')).filter((el) => {
+        if (el.children.length > 3) return false;
+        const pTxt = (el.parentElement?.innerText || '').replace(/\s+/g, ' ').trim();
+        if (/[+＋]\d+/.test(pTxt)) return false;
+        if (/\b(?:OVR|SM|WF|GK|CB|LB|RB|LWB|RWB|CDM|CM|CAM|LM|RM|LW|RW|CF|ST)\b/.test(pTxt)) return false;
+        const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
+        const m = t.match(/^(?:上限|Max\.?)?\s*(\d{1,2})$/i);
+        if (!m) return false;
+        const n = parseInt(m[1], 10);
+        return n >= 1 && n <= 12;
+      });
+      const leafCaps = capCandidates.filter((el) => !capCandidates.some((o) => o !== el && el.contains(o)));
+      for (const el of leafCaps) {
+        const m = (el.innerText || '').trim().match(/(\d{1,2})/);
+        if (!m) continue;
+        const num = m[1];
+        if (isGoldCapEl(el)) {
+          if (!psPlusCap) psPlusCap = num;
+        } else {
+          if (!psBaseCap) psBaseCap = num;
+        }
       }
+
+      // 兜底：若颜色检测均未命中，再按同行独立数字顺序回填
+      if (!psPlusCap && !psBaseCap) {
+        const loneCaps = [];
+        const upgLines = (capScope.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+        for (const ln of upgLines) {
+          if (/^\d{1,2}(?:\s+\d{1,2})*$/.test(ln)) {
+            ln.split(/\s+/).forEach(tok => {
+              const n = parseInt(tok, 10);
+              if (n >= 1 && n <= 12) loneCaps.push(String(n));
+            });
+          }
+        }
+        if (psPlusItems.length > 0 && psBaseItems.length > 0 && loneCaps.length >= 2) {
+          psPlusCap = loneCaps[0];
+          psBaseCap = loneCaps[1];
+        } else if (psPlusItems.length > 0 && psBaseItems.length === 0 && loneCaps.length >= 1) {
+          psPlusCap = loneCaps[0];
+        } else if (psBaseItems.length > 0 && psPlusItems.length === 0 && loneCaps.length >= 1) {
+          psBaseCap = loneCaps[0];
+        }
+      }
+
+      if (psPlusCap) psPlusItems.forEach(u => { u.cap = psPlusCap; });
+      if (psBaseCap) psBaseItems.forEach(u => { u.cap = psBaseCap; });
     }
   }
 
@@ -1531,6 +1584,94 @@ EXTRACT_EVO_DETAIL_JS = r"""
   );
   const isCosmeticOnly = upgrades.length === 0 && (cosmeticHint || hasCjkNameOrDesc);
 
+  // 检测多路线进化（如冰封后防 III：详情含 "多路线" 或等级区块含 "升级路线 / 任选其一 / 选项A+选项B"）
+  const isMultiPath = /多路线|每个等级选择一个选项|升级路线|任选其一|Multi-?Path|Choose\s+one/i.test(fullText) ||
+    (/选项\s*A/.test(fullText) && /选项\s*B/.test(fullText)) ||
+    (/Option\s*A/i.test(fullText) && /Option\s*B/i.test(fullText));
+
+  // 检测训练营进化 & 提取总训练时间（优先顶部总时长，否则汇总各可见等级的训练时间）
+  const parseDurationMins = (s) => {
+    if (!s) return 0;
+    let mins = 0;
+    const dm = s.match(/(\d+)\s*(?:天|days?|d)\b/i) || s.match(/(\d+)\s*天/);
+    const hm = s.match(/(\d+)\s*(?:小时|hours?|hrs?|h)\b/i) || s.match(/(\d+)\s*小时/);
+    const mm = s.match(/(\d+)\s*(?:分钟|mins?|minutes?|m)\b/i) || s.match(/(\d+)\s*分钟/);
+    if (dm) mins += parseInt(dm[1], 10) * 1440;
+    if (hm) mins += parseInt(hm[1], 10) * 60;
+    if (mm) mins += parseInt(mm[1], 10);
+    return mins;
+  };
+  const formatDurationZh = (totalMins) => {
+    if (!totalMins || totalMins <= 0) return '';
+    const d = Math.floor(totalMins / 1440);
+    const rem = totalMins % 1440;
+    const h = Math.floor(rem / 60);
+    const m = rem % 60;
+    let out = '';
+    if (d > 0) out += `${d}天`;
+    if (h > 0) out += `${h}小时`;
+    if (m > 0) out += `${m}分钟`;
+    return out;
+  };
+
+  let trainingTime = '';
+  const visibleTrainDurs = [];
+  const trainLabelNodes = Array.from(main.querySelectorAll('span, div, p, dt, th, h3, h4')).filter((el) => {
+    if (el.closest('header, nav, footer')) return false;
+    if (el.children.length > 2) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    const t = (el.innerText || '').trim();
+    return /^(?:训练时间|Training\s*Time)(?:[：:]\s*.+)?$/i.test(t);
+  });
+  const leafTrainNodes = trainLabelNodes.filter((el) => !trainLabelNodes.some((o) => o !== el && el.contains(o)));
+  for (const el of leafTrainNodes) {
+    const t = (el.innerText || '').trim();
+    let durStr = '';
+    if (/[：:]/.test(t)) {
+      durStr = t.replace(/^(?:训练时间|Training\s*Time)[：:]\s*/i, '').trim();
+    } else if (el.nextElementSibling) {
+      durStr = (el.nextElementSibling.innerText || '').trim();
+    } else if (el.parentElement) {
+      durStr = (el.parentElement.innerText || '').replace(/^(?:训练时间|Training\s*Time)\s*/i, '').trim();
+    }
+    const mins = parseDurationMins(durStr);
+    if (mins > 0) {
+      visibleTrainDurs.push({ top: el.getBoundingClientRect().top, mins, raw: durStr });
+    }
+  }
+  if (visibleTrainDurs.length > 0) {
+    const lvl1El = Array.from(main.querySelectorAll('h2, h3, h4, div, span')).find((el) => {
+      if (el.closest('header, nav, footer') || el.children.length > 2) return false;
+      const r = el.getBoundingClientRect();
+      return (r.width > 0 || r.height > 0) && /^(?:等级\s*1|Level\s*1)$/i.test((el.innerText || '').trim());
+    });
+    const lvl1Top = lvl1El ? lvl1El.getBoundingClientRect().top : -1;
+    const topDurs = lvl1Top > 0 ? visibleTrainDurs.filter(x => x.top < lvl1Top) : [];
+    const targetDurs = topDurs.length > 0 ? [topDurs[0]] : (lvl1Top > 0 ? visibleTrainDurs.filter(x => x.top >= lvl1Top) : visibleTrainDurs);
+    const totalMins = targetDurs.reduce((acc, x) => acc + x.mins, 0);
+    trainingTime = formatDurationZh(totalMins);
+  } else {
+    // 文本兜底
+    let sumMins = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^(?:训练时间|Training\s*Time)$/i.test(lines[i]) && lines[i + 1]) {
+        sumMins += parseDurationMins(lines[i + 1]);
+      } else if (/^(?:训练时间|Training\s*Time)[：:]\s*(.+)/i.test(lines[i])) {
+        sumMins += parseDurationMins(lines[i].replace(/^(?:训练时间|Training\s*Time)[：:]\s*/i, ''));
+      }
+    }
+    if (sumMins > 0) trainingTime = formatDurationZh(sumMins);
+  }
+
+  const hasTcBadge = Array.from(main.querySelectorAll('span, div, a')).some((el) => {
+    if (el.closest('header, nav, footer')) return false;
+    if (el.children.length > 2) return false;
+    const t = (el.innerText || '').trim();
+    return /^(?:训练营|训练营进化|Training\s*Camp)$/i.test(t);
+  });
+  const isTrainingCamp = Boolean(trainingTime) || hasTcBadge;
+
   return {
     name,
     description,
@@ -1541,6 +1682,9 @@ EXTRACT_EVO_DETAIL_JS = r"""
     repeatable_count: repeatableCount,
     unlock_expiry: unlockExpiry,
     complete_expiry: completeExpiry,
+    training_time: trainingTime,
+    is_training_camp: isTrainingCamp,
+    is_multi_path: isMultiPath,
     requirements,
     upgrades,
     is_cosmetic_only: isCosmeticOnly
@@ -2034,7 +2178,7 @@ body {
   padding: 0;
 }
 .sbc-icon-box:not(.is-player-card) img {
-  transform: scale(1.3);
+  transform: scale(1.1);
 }
 .sbc-icon-box.is-player-card, .obj-icon-box.is-player-card {
   padding: 3px;
@@ -2092,7 +2236,23 @@ body {
 .sub-obj-desc { font-size: 12px; color: var(--ink-sub); line-height: 1.4; margin-top: 2px; }
 .sub-obj-rewards { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 
+.evo-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .evo-title { font-size: 19px; font-weight: 900; color: var(--ink); line-height: 1.2; }
+.badge-tc {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 6px;
+  background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+  color: #ffffff; font-size: 11.5px; font-weight: 800; line-height: 1.2;
+  letter-spacing: 0.02em; white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(109, 40, 217, 0.28);
+}
+.evo-upg-header { justify-content: flex-start; gap: 8px; }
+.badge-rec-path {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1.5px 7px; border-radius: 5px;
+  background: #fffbeb; border: 1px solid #fcd34d; color: #b45309;
+  font-size: 11px; font-weight: 800; line-height: 1.25; white-space: nowrap;
+}
 .evo-time-bar {
   background: #fffbeb; border: 1px solid #fde68a; border-radius: 9px;
   padding: 8px 11px; display: flex; flex-wrap: wrap; gap: 8px 16px;
@@ -2367,6 +2527,10 @@ def render_evo_card_html(item: dict[str, Any]) -> str:
         time_items.append(
             f'<span class="evo-time-item"><strong>进化到期：</strong>{html.escape(item["complete_expiry"])}</span>'
         )
+    if item.get("training_time"):
+        time_items.append(
+            f'<span class="evo-time-item"><strong>训练时间：</strong>{html.escape(item["training_time"])}</span>'
+        )
     time_bar_html = f'<div class="evo-time-bar">{"".join(time_items)}</div>' if time_items else ""
 
     req_rows = "".join(
@@ -2402,10 +2566,16 @@ def render_evo_card_html(item: dict[str, Any]) -> str:
             delta_html = f' <span class="plus">{delta}</span>' if delta else ""
             upg_chips.append(f'<span class="{cls}">{label}{delta_html}{cap_html}</span>')
 
+    tc_badge_html = '<span class="badge-tc">训练营</span>' if item.get("is_training_camp") else ""
+    rec_path_html = '<span class="badge-rec-path">👍推荐路线</span>' if item.get("is_multi_path") else ""
+
     return f"""
     <article class="item-card">
       <div class="card-head-line">
-        <h2 class="evo-title">{html.escape(item.get("name", ""))}</h2>
+        <div class="evo-title-wrap">
+          <h2 class="evo-title">{html.escape(item.get("name", ""))}</h2>
+          {tc_badge_html}
+        </div>
         <div class="meta-badges">{"".join(badges)}</div>
       </div>
       {desc_html}
@@ -2416,7 +2586,7 @@ def render_evo_card_html(item: dict[str, Any]) -> str:
           <div class="evo-req-list">{req_rows}</div>
         </div>
         <div class="evo-panel">
-          <div class="section-micro-label"><span>升级项目</span></div>
+          <div class="section-micro-label evo-upg-header"><span>升级项目</span>{rec_path_html}</div>
           <div class="evo-upg-chips">{"".join(upg_chips)}</div>
         </div>
       </div>
