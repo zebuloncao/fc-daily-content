@@ -2980,6 +2980,27 @@ def run_single_poll(
         )
         send_discord_images(pngs, header_text)
 
+    # 同步推送一条纯文本更新清单（依次按 SBC / 目标 / 进化 顺序罗列，便于直接复制配文）
+    summary_lines: list[str] = []
+    for cat, tag in (("sbc", "SBC"), ("objectives", "任务"), ("evolutions", "进化")):
+        for it in extracted[cat]:
+            title = (it.get("name") or "").strip()
+            if title:
+                summary_lines.append(f"{title}[{tag}]")
+    if summary_lines:
+        chunk: list[str] = []
+        chunk_len = 0
+        for ln in summary_lines:
+            if chunk and chunk_len + len(ln) + 1 > 1900:
+                send_discord_text("\n".join(chunk))
+                chunk = [ln]
+                chunk_len = len(ln)
+            else:
+                chunk.append(ln)
+                chunk_len += len(ln) + (1 if len(chunk) > 1 else 0)
+        if chunk:
+            send_discord_text("\n".join(chunk))
+
     if soft_gate_issues:
         note_lines = "\n".join(f"- {iss}" for iss in soft_gate_issues[:5])
         send_discord_text(
