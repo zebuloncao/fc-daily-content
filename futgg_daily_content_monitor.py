@@ -241,6 +241,40 @@ def is_untranslated_english(text: str) -> bool:
     return len(words) >= 3 or alpha_chars >= 16
 
 
+NON_PLAYER_REWARD_KW_RE = re.compile(
+    r"\b(Pack|Pick|Players?|Gold|Silver|Bronze|Rare|Badge|Trophy|Kit|Evo|Evolution|"
+    r"Token|Points|Complete|Win|Score|Assist|Play|Upgrade|Challenge|Reward|Cosmetic|"
+    r"Fireworks|Celebration|Loan|Season|Objective|Group|Mixed|Campaign|Hero|Icon|TOTW|"
+    r"Champions|Rivals|Squad|Battles|Rush|Draft|XP|SP|Untradeable)\b",
+    re.I,
+)
+
+
+def is_likely_player_name(text: str) -> bool:
+    """判断纯拉丁字母文本是否为球员专有姓名（如 Rodrigo De Paul、Virgil van Dijk），避免被误判为未中文化。"""
+    s = (text or "").strip()
+    if not s or has_cjk(s) or re.search(r"\d", s):
+        return False
+    if NON_PLAYER_REWARD_KW_RE.search(s):
+        return False
+    tokens = [t for t in re.split(r"[\s-]+", s) if t]
+    if not (1 <= len(tokens) <= 4):
+        return False
+    return all(re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ'’.]+$", t) for t in tokens)
+
+
+def is_untranslated_reward(rw: Any) -> bool:
+    if isinstance(rw, dict):
+        if rw.get("kind") == "player":
+            return False
+        rw_name = (rw.get("name") or "").strip()
+    else:
+        rw_name = str(rw or "").strip()
+    if not rw_name or is_likely_player_name(rw_name):
+        return False
+    return is_untranslated_english(rw_name)
+
+
 def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[str]]:
     """
     校验单个 SBC / 目标 / 进化 条目是否已完成简体中文化。
@@ -271,7 +305,7 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
             all_req_texts.extend(str(r) for r in (sub.get("requirements") or []))
             for rw in sub.get("rewards") or []:
                 rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-                if is_untranslated_english(rw_name):
+                if is_untranslated_reward(rw):
                     reasons.append(f"子SBC奖励未中文化: {rw_name[:36]}")
 
         for rt in all_req_texts:
@@ -280,7 +314,7 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
 
         for rw in rewards:
             rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-            if is_untranslated_english(rw_name):
+            if is_untranslated_reward(rw):
                 reasons.append(f"奖励未中文化: {rw_name[:36]}")
 
         # 整体至少要在描述/要求/有效期/奖励中出现中文（排除球员名纯英文的正常情况）
@@ -311,7 +345,7 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
 
         for rw in group_rewards:
             rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-            if is_untranslated_english(rw_name):
+            if is_untranslated_reward(rw):
                 reasons.append(f"组奖励未中文化: {rw_name[:36]}")
 
         for sub in sub_objs:
@@ -323,7 +357,7 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
                 reasons.append(f"子任务描述未中文化: {sdesc[:40]}")
             for rw in sub.get("rewards") or []:
                 rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-                if is_untranslated_english(rw_name):
+                if is_untranslated_reward(rw):
                     reasons.append(f"子任务奖励未中文化: {rw_name[:36]}")
 
         if not sub_objs:
@@ -1143,10 +1177,32 @@ EXTRACT_EVO_DETAIL_JS = r"""
     }
   }
 
-  // 外观类进化（如队徽/稀有度）若无数值/比赛风格升级，使用进化名称作为外观升级标签
-  if (upgrades.length === 0 && /(队徽|外观|背景|Badge|Cosmetic|卓越)/i.test(name + ' ' + description)) {
-    upgrades.push({ kind: 'primary', label: name || '外观升级', delta: '', cap: '', icon_url: '' });
+  // 4. 球员角色升级（如 影锋++ / 边锋+ / 组织核心++ / 角色++），确保不误杀带角色变化的进化
+  if (upgSection) {
+    const roleNodes = Array.from(upgSection.querySelectorAll('li, div, span, a'));
+    for (const el of roleNodes) {
+      if (el.children.length > 4) continue;
+      const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 36) continue;
+      const rm = t.match(/^([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z\s/]{1,22}?)\s*(\+{1,2})$/);
+      if (!rm) continue;
+      const rLabel = rm[1].trim();
+      const rDelta = rm[2];
+      if (/^(?:比赛风格|PlayStyle|属性|总评|OVR|SM|WF|技能|逆足|花式)$/i.test(rLabel)) continue;
+      const key = `role|${rLabel}|${rDelta}`;
+      if (!seenUpg.has(key)) {
+        seenUpg.add(key);
+        upgrades.push({ kind: 'role', label: rLabel, delta: rDelta, cap: '', icon_url: '' });
+      }
+    }
   }
+
+  // 判定是否为纯卡面稀有度/外观进化（无任何数值、比赛风格、球员角色变化，且页面本身已中文化或属于外观/队徽/烟花/稀有度类别）
+  const hasCjkNameOrDesc = /[\u4e00-\u9fff]/.test(name + ' ' + description);
+  const cosmeticHint = /(外观|稀有度|队徽|烟花|背景|装饰|球衣|庆祝|卡面|Badge|Cosmetic|Rarity|Fireworks|Background|Celebration|Shell|卓越)/i.test(
+    name + ' ' + description + ' ' + (upgSection ? upgSection.innerText : '')
+  );
+  const isCosmeticOnly = upgrades.length === 0 && (cosmeticHint || hasCjkNameOrDesc);
 
   return {
     name,
@@ -1157,7 +1213,8 @@ EXTRACT_EVO_DETAIL_JS = r"""
     unlock_expiry: unlockExpiry,
     complete_expiry: completeExpiry,
     requirements,
-    upgrades
+    upgrades,
+    is_cosmetic_only: isCosmeticOnly
   };
 }
 """
@@ -1915,7 +1972,7 @@ def render_evo_card_html(item: dict[str, Any]) -> str:
                 f'<span class="{cls}"><span class="ps-ico-wrap">{ico_inner}</span>{label}{suffix}{cap_html}</span>'
             )
         else:
-            cls = "upg-chip primary" if kind == "primary" else "upg-chip"
+            cls = "upg-chip primary" if kind in ("primary", "role") else "upg-chip"
             delta_html = f' <span class="plus">{delta}</span>' if delta else ""
             upg_chips.append(f'<span class="{cls}">{label}{delta_html}{cap_html}</span>')
 
@@ -2168,14 +2225,16 @@ def run_single_poll(
             "evolutions": f"{FUTGG_BASE}/zh-cn/evolutions/",
         }
         for cat in ("sbc", "objectives", "evolutions"):
-            picked = list(zh_slugs[cat][:FORCE_TEST_COUNT])
-            if len(picked) < FORCE_TEST_COUNT:
+            # 进化测试模式多抓若干候选，过滤掉纯外观/卡面稀有度进化后仍可补足 FORCE_TEST_COUNT 项
+            desired = FORCE_TEST_COUNT + 8 if cat == "evolutions" else FORCE_TEST_COUNT
+            picked = list(zh_slugs[cat][:desired])
+            if len(picked) < desired:
                 extra = scrape_whats_new(page, cat_list_urls[cat]).get(cat, [])
                 for item in extra:
                     if item["slug"] not in picked:
                         picked.append(item["slug"])
                         zh_data[cat].append(item)
-                    if len(picked) >= FORCE_TEST_COUNT:
+                    if len(picked) >= desired:
                         break
             target_slugs[cat] = picked
     else:
@@ -2215,6 +2274,25 @@ def run_single_poll(
         else:
             extracted[cat] = []
 
+    # 过滤掉纯卡面稀有度/外观进化（无任何数值、比赛风格、球员角色变化），不展示且不阻塞中文校验
+    skipped_cosmetic_evos = [it for it in extracted.get("evolutions", []) if it.get("is_cosmetic_only")]
+    if skipped_cosmetic_evos:
+        print(
+            "[INFO] 已过滤纯卡面稀有度/外观进化（不展示）: "
+            + ", ".join(it.get("name") or it.get("slug", "") for it in skipped_cosmetic_evos)
+        )
+        extracted["evolutions"] = [it for it in extracted.get("evolutions", []) if not it.get("is_cosmetic_only")]
+    if FORCE_TEST_COUNT > 0 and len(extracted.get("evolutions", [])) > FORCE_TEST_COUNT:
+        extracted["evolutions"] = extracted["evolutions"][:FORCE_TEST_COUNT]
+
+    if sum(len(v) for v in extracted.values()) == 0:
+        if FORCE_TEST_COUNT == 0 and not DRY_RUN and skipped_cosmetic_evos:
+            now_iso = now_beijing().isoformat(timespec="seconds")
+            for it in skipped_cosmetic_evos:
+                snapshot["evolutions"][it["slug"]] = {"name": it.get("name", ""), "first_seen_at": now_iso, "skipped_cosmetic": True}
+            save_snapshot(snapshot)
+        return {"status": "no_diff", "counts": {c: 0 for c in extracted}, "issues": []}
+
     # 执行严格中文完整度闸门校验
     if not IGNORE_ZH_GATE:
         zh_ok, issues = check_batch_zh_readiness(en_slugs, zh_slugs, extracted, seen_slugs)
@@ -2251,6 +2329,12 @@ def run_single_poll(
                     "name": it.get("name", ""),
                     "first_seen_at": now_iso,
                 }
+        for it in skipped_cosmetic_evos:
+            snapshot["evolutions"][it["slug"]] = {
+                "name": it.get("name", ""),
+                "first_seen_at": now_iso,
+                "skipped_cosmetic": True,
+            }
         save_snapshot(snapshot)
         print(f"[INFO] 已更新快照: {SNAPSHOT_PATH}")
 
