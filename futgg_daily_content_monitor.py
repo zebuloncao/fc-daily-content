@@ -363,10 +363,12 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
         if expiry and is_untranslated_english(expiry):
             reasons.append(f"有效期未中文化: {expiry}")
 
-        for rw in group_rewards:
-            rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-            if is_untranslated_reward(rw):
-                reasons.append(f"组奖励未中文化: {rw_name[:36]}")
+        # 仅当目标既无中文描述也无子任务时才校验组奖励，避免 EA 漏翻单个卡包/挑选名卡住整批推送
+        if not desc and not sub_objs:
+            for rw in group_rewards:
+                rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
+                if is_untranslated_reward(rw):
+                    reasons.append(f"组奖励未中文化: {rw_name[:36]}")
 
         # 子任务：豁免电竞战队等纯专名子任务标题及球场装饰类奖励，按子任务描述的中文占比（≥60%）判定
         if sub_objs:
