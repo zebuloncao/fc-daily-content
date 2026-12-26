@@ -891,14 +891,16 @@ EXTRACT_SBC_DETAIL_JS = r"""
     });
   }
 
-  // 任务组奖励 / 最终奖励：严格排除子挑战容器内的奖励图 & 排除 SBC 顶部主图标本身，并去除近义重复
+  // 任务组奖励 / 最终奖励：严格排除子挑战容器内的奖励图 & 排除 SBC 顶部主图标（含响应式多副本），并去除近义重复
   const heroPrimaryImg = heroImgs.length > 0 ? (heroImgs.find(img => /player|sbc|pack|card|item/i.test(img.currentSrc || img.src || '')) || heroImgs[0]) : null;
+  const isNonPlayerHeroBadge = iconUrl && !/player|headshot|face/i.test(iconUrl);
   const rewardEls = Array.from(main.querySelectorAll('img')).filter((img) => {
     if (img === heroPrimaryImg) return false;
     if (img.closest('header, nav, footer, table')) return false;
     if (subScopes.some(sc => sc.contains(img))) return false;
     const src = img.currentSrc || img.src || '';
     const alt = (img.alt || '').trim();
+    if (isNonPlayerHeroBadge && src && src === iconUrl) return false;
     if (/coin|金币|logo|flag|club|league|nation/i.test(src + ' ' + alt)) return false;
     return alt && alt.length <= 48 && (/pack|reward|player|token|evo/i.test(src) || /(包|组合包|卡包|球员|进化|挑选)/i.test(alt));
   });
@@ -908,6 +910,14 @@ EXTRACT_SBC_DETAIL_JS = r"""
     if (/^(卡包|Pack|奖励|物品)$/i.test(rw.name) && groupRewards.length > 0) continue;
     if (groupRewards.some(x => isSimilarRewardName(x.name, rw.name))) continue;
     groupRewards.push(rw);
+  }
+  // 若非球员 SBC 同时抓到了与 SBC 标题同名的升级徽章和真实组合包，去掉与标题同名的冗余项
+  if (groupRewards.length > 1) {
+    const withoutTitleEcho = groupRewards.filter(rw => rw.kind === 'player' || !isSimilarRewardName(rw.name, name));
+    if (withoutTitleEcho.length > 0) {
+      groupRewards.length = 0;
+      withoutTitleEcho.forEach(rw => groupRewards.push(rw));
+    }
   }
 
   // 若存在子挑战，过滤掉任务组奖励栏中对子挑战奖励的汇总重复项（如子挑战各给 大型黄金组合包 x1，组奖励栏不再重复展示 大型黄金组合包 x3）
@@ -1353,20 +1363,27 @@ EXTRACT_EVO_DETAIL_JS = r"""
       );
       const isPlus = goldDetected || /plus|\+|gold|yellow|amber|#eab308|#facc15|#f59e0b|#ffd|#d9b/i.test(clsAndStyle);
       let capVal = '';
-      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d+)\s*$/i);
+      const capM = rawTxt.match(/(?:上限|Max\.?)?\s*(\d{1,2})\s*$/i);
       if (capM) {
         capVal = capM[1];
       } else {
-        const nextTxt = (container?.nextElementSibling?.innerText || '').trim();
-        const nm = nextTxt.match(/^(?:上限|Max\.?)?\s*(\d{1,2})$/i);
-        if (nm) {
-          capVal = nm[1];
-        } else {
-          const pTxt = (container?.parentElement?.innerText || '').replace(/\s+/g, ' ').trim();
-          if (pTxt.length <= 42) {
-            const pm = pTxt.match(/(?:上限|Max\.?)?\s*(\d{1,2})\s*$/i);
-            if (pm) capVal = pm[1];
+        let cur = container;
+        for (let d = 0; d < 3 && cur && cur !== upgSection; d++) {
+          const nextTxt = (cur.nextElementSibling?.innerText || '').trim();
+          const nm = nextTxt.match(/^(?:上限|Max\.?)?\s*(\d{1,2})$/i);
+          if (nm) {
+            capVal = nm[1];
+            break;
           }
+          const curTxt = (cur.innerText || '').replace(/\s+/g, ' ').trim();
+          if (curTxt.length <= 24 && !/\+\d+/.test(curTxt)) {
+            const cm = curTxt.match(/(?:^|\s)(?:上限|Max\.?)?\s*(\d{1,2})\s*$/i);
+            if (cm) {
+              capVal = cm[1];
+              break;
+            }
+          }
+          cur = cur.parentElement;
         }
       }
       const textLabel = rawTxt.replace(/(?:上限|Max\.?)?\s*\d+\s*$/gi, '').trim();
@@ -1384,6 +1401,32 @@ EXTRACT_EVO_DETAIL_JS = r"""
           icon_url: src,
           icon_svg: svgHtml
         });
+      }
+    }
+  }
+
+  // 1b. 若比赛风格胶囊本身不含数字（FUT.GG 常把上限数字 "1"、"5" 放在特技图标组末尾），按独立上限数字回填
+  if (upgSection) {
+    const psPlusItems = upgrades.filter(u => u.kind === 'ps_plus');
+    const psBaseItems = upgrades.filter(u => u.kind === 'ps_base');
+    if (psPlusItems.some(u => !u.cap) || psBaseItems.some(u => !u.cap)) {
+      const loneCaps = [];
+      const upgLines = (upgSection.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+      for (const ln of upgLines) {
+        if (/^\d{1,2}(?:\s+\d{1,2})*$/.test(ln)) {
+          ln.split(/\s+/).forEach(tok => {
+            const n = parseInt(tok, 10);
+            if (n >= 1 && n <= 12) loneCaps.push(String(n));
+          });
+        }
+      }
+      if (psPlusItems.length > 0 && psBaseItems.length > 0 && loneCaps.length >= 2) {
+        psPlusItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
+        psBaseItems.forEach(u => { if (!u.cap) u.cap = loneCaps[1]; });
+      } else if (psPlusItems.length > 0 && psBaseItems.length === 0 && loneCaps.length >= 1) {
+        psPlusItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
+      } else if (psBaseItems.length > 0 && psPlusItems.length === 0 && loneCaps.length >= 1) {
+        psBaseItems.forEach(u => { if (!u.cap) u.cap = loneCaps[0]; });
       }
     }
   }
@@ -1527,19 +1570,21 @@ def fetch_image_as_data_uri(page: Page, url: str, cache: dict[str, str]) -> str:
     return ""
 
 
-def capture_player_card_data_uri(page: Page) -> str:
-    """在 FUT.GG 详情页（球员 SBC 或含球员奖励的目标）直接截取完整渲染的合成球员卡 DOM，输出透明底高清 PNG。"""
+def capture_player_card_data_uri(page: Page, on_player_detail_page: bool = False) -> str:
+    """在 FUT.GG 详情页（球员 SBC / 目标 / 球员详情页）直接截取完整渲染的合成球员卡 DOM，输出透明底高清 PNG。"""
     try:
         found = page.evaluate(
-            r"""async () => {
+            r"""async (onPlayerDetail) => {
               document.querySelectorAll('[data-fcinfo-player-card]').forEach(el => el.removeAttribute('data-fcinfo-player-card'));
               const main = document.querySelector('main') || document.body;
               const candidates = [];
               const nodes = Array.from(main.querySelectorAll('a[href*="/players/"], a[href*="/players/"] div, div, section'));
               for (const el of nodes) {
                 if (el.closest('header, nav, footer, table')) continue;
+                // 在球员独立详情页上，严格排除“其他版本/历代版本”的 <a href*="/players/"> 链接，只截顶部当前版本主卡
+                if (onPlayerDetail && (el.closest('a[href*="/players/"]') || el.querySelector('a[href*="/players/"]'))) continue;
                 const r = el.getBoundingClientRect();
-                if (r.width < 65 || r.width > 340 || r.height < 90 || r.height > 480) continue;
+                if (r.width < 65 || r.width > 380 || r.height < 90 || r.height > 520) continue;
                 const ratio = r.height / Math.max(1, r.width);
                 if (ratio < 1.15 || ratio > 1.72) continue;
 
@@ -1558,7 +1603,7 @@ def capture_player_card_data_uri(page: Page) -> str:
                 const inPlayerLink = Boolean(el.closest('a[href*="/players/"]') || el.querySelector('a[href*="/players/"]'));
                 if (!hasLargeShell) continue;
                 if (imgs.length < 2 && !hasStats) continue;
-                if (!inPlayerLink && !hasStats) continue;
+                if (!onPlayerDetail && !inPlayerLink && !hasStats) continue;
 
                 candidates.push({
                   el,
@@ -1581,7 +1626,8 @@ def capture_player_card_data_uri(page: Page) -> str:
               const wImgs = Array.from(winner.querySelectorAll('img'));
               await Promise.all(wImgs.map(img => img.decode().catch(() => {})));
               return true;
-            }"""
+            }""",
+            on_player_detail_page,
         )
         if not found:
             return ""
@@ -1685,7 +1731,7 @@ def scrape_detail_items(
                             page.goto(detail["group_player_href"], wait_until="domcontentloaded", timeout=35000)
                             page.wait_for_timeout(1200)
                             page.evaluate(CLEAN_OVERLAYS_JS)
-                            player_card_uri = capture_player_card_data_uri(page)
+                            player_card_uri = capture_player_card_data_uri(page, on_player_detail_page=True)
                         except Exception as exc:
                             print(f"[WARN] 跳转抓取目标组球员卡失败: {exc}", file=sys.stderr)
                     if player_card_uri:
@@ -1899,6 +1945,13 @@ body {
   background: #f0fdf6; border: 1px solid #bbf7d0; border-radius: 10px;
   padding: 8px 11px; display: flex; align-items: center; justify-content: space-between;
   gap: 8px; flex-wrap: wrap;
+}
+.group-reward-bar.inline-reward {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  justify-content: flex-start;
+  gap: 6px 8px;
 }
 .group-reward-label { font-size: 12px; font-weight: 800; color: #065f46; white-space: nowrap; }
 .reward-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2115,7 +2168,7 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
         label = "任务组奖励" if item.get("sub_sbcs") else "SBC 奖励"
         chips = "".join(render_reward_chip(r, highlight=True) for r in rewards)
         reward_bar_html = (
-            f'<div class="group-reward-bar">'
+            f'<div class="group-reward-bar inline-reward">'
             f'<span class="group-reward-label">{label}</span>'
             f'<div class="reward-chips">{chips}</div></div>'
         )
@@ -2181,9 +2234,9 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
             <div class="meta-badges">{"".join(badges)}</div>
           </div>
           {desc_html}
+          {reward_bar_html}
         </div>
       </div>
-      {reward_bar_html}
       {req_box_html}
     </article>
     """
@@ -2212,7 +2265,7 @@ def render_obj_card_html(item: dict[str, Any]) -> str:
     if group_rewards:
         chips = "".join(render_reward_chip(r, highlight=True) for r in group_rewards)
         group_rw_html = (
-            '<div class="group-reward-bar">'
+            '<div class="group-reward-bar inline-reward">'
             '<span class="group-reward-label">任务组奖励</span>'
             f'<div class="reward-chips">{chips}</div></div>'
         )
@@ -2240,9 +2293,9 @@ def render_obj_card_html(item: dict[str, Any]) -> str:
             <div class="meta-badges">{expiry_html}</div>
           </div>
           {desc_html}
+          {group_rw_html}
         </div>
       </div>
-      {group_rw_html}
       {sub_list_html}
     </article>
     """
