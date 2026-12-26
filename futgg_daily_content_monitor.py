@@ -613,14 +613,23 @@ EXTRACT_SBC_DETAIL_JS = r"""
 
   const cleanReq = (s) => s.replace(/\s+/g, ' ').trim();
   const isPriceNoise = (s) => /(预估|最便宜|最省事|路线|求解器|评分组合|Est\.|Cheapest|FC\s*金币)/i.test(s);
+  const isValidReqLi = (li) => {
+    if (li.closest('header, nav, footer, table, [role="menu"], [class*="lang"], [class*="dropdown"], [class*="modal"]')) return false;
+    // 排除语言切换器与导航链接（真实 SBC 要求条目不含 <a> 跳转链接）
+    if (li.querySelector('a[href]')) return false;
+    const t = cleanReq(li.innerText || '');
+    if (!t || t.length > 64 || isPriceNoise(t)) return false;
+    if (/^(English|Français|Deutsch|Italiano|Español|Nederlands|Português|Polski|Русский|Türkçe|日本語|한국어|简体中文|繁體中文)/i.test(t)) return false;
+    return /(积分|评分|球员|默契|稀有|金卡|银卡|铜卡|国籍|联赛|俱乐部|最低|最少|最多|精确|阵容|球队|TOTW|Min|Max|Rating|Chemistry|Players?|Points)/i.test(t);
+  };
 
-  // 查找子挑战卡片（排除求解器表格和导航）
+  // 查找子挑战卡片（排除求解器表格、语言切换器与导航）
   const challengeCards = Array.from(main.querySelectorAll('section, article, div')).filter((el) => {
-    if (el.closest('header, nav, footer, table')) return false;
+    if (el.closest('header, nav, footer, table, [role="menu"], [class*="lang"], [class*="dropdown"]')) return false;
     const txt = el.innerText || '';
-    if (/Streamlined SBC 求解器|最便宜.*最省事/.test(txt)) return false;
-    const hasLi = el.querySelectorAll('li').length >= 1;
-    return hasLi && /(要求|符合条件的球员|评分|球员|默契|稀有|金卡|银卡|铜卡|Min\.|Rating)/i.test(txt) && txt.length < 1200;
+    if (/Streamlined SBC 求解器|最便宜.*最省事|Español \(España\)/.test(txt)) return false;
+    const validLis = Array.from(el.querySelectorAll('li')).filter(isValidReqLi);
+    return validLis.length >= 1 && txt.length < 1200;
   });
   const leafCards = challengeCards.filter((el) => !challengeCards.some((o) => o !== el && el.contains(o)));
 
@@ -630,9 +639,9 @@ EXTRACT_SBC_DETAIL_JS = r"""
       const subName = cleanTitle(heading ? heading.innerText : '');
       const subPts = extractPointsFromText(card.innerText || '');
       const subReqs = [...subPts];
-      Array.from(card.querySelectorAll('li')).forEach((li) => {
+      Array.from(card.querySelectorAll('li')).filter(isValidReqLi).forEach((li) => {
         const t = cleanReq(li.innerText || '');
-        if (t && t.length <= 60 && !isPriceNoise(t) && !subReqs.includes(t)) {
+        if (t && !subReqs.includes(t)) {
           subReqs.push(t);
         }
       });
@@ -659,12 +668,9 @@ EXTRACT_SBC_DETAIL_JS = r"""
       if (!reqs.includes(pt)) reqs.push(pt);
     }
     const targetBox = leafCards.length === 1 ? leafCards[0] : main;
-    Array.from(targetBox.querySelectorAll('li')).forEach((li) => {
-      if (li.closest('header, nav, footer, table')) return;
+    Array.from(targetBox.querySelectorAll('li')).filter(isValidReqLi).forEach((li) => {
       const t = cleanReq(li.innerText || '');
-      if (t && t.length <= 64 && !isPriceNoise(t) && /(积分|评分|球员|默契|稀有|金卡|银卡|铜卡|国籍|联赛|俱乐部|最低|最少|最多|精确|Min|Max|Rating|Chemistry)/i.test(t)) {
-        if (!reqs.includes(t)) reqs.push(t);
-      }
+      if (t && !reqs.includes(t)) reqs.push(t);
     });
   }
 
