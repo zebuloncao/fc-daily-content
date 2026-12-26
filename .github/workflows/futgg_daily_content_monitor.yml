@@ -1,12 +1,8 @@
 name: FC内容更新监控 (FUT.GG SBC / 目标 / 进化)
 
 on:
-  schedule:
-    # 每日英国时间 18:01 - 18:17 窗口（提前 6 分钟启动，同时覆盖夏令时 BST=UTC+1 与冬令时 GMT=UTC+0）
-    # 非当前季节的那个触发点会被 Python 内的 Europe/London 时区检查在 2 秒内静默跳过
-    - cron: "55 16,17 * * *"
-    # 每周四英国时间 08:01 - 08:31 窗口（同样同时覆盖 BST 与 GMT，提前 6 分钟启动）
-    - cron: "55 6,7 * * 4"
+  # 定时调度已统一迁移至 Cloudflare Worker (fc-upgrade-trigger) Cron Triggers，
+  # 避免 GitHub Actions 免费 cron 排队延迟导致错过英国 18:01-18:17 轮询窗口。
   workflow_dispatch:
     inputs:
       force_test_count:
@@ -24,6 +20,14 @@ on:
         required: false
         default: false
         type: boolean
+      schedule_mode:
+        description: "调度模式：once（单次执行，默认）或 window（英国 18:01-18:17 / 周四 08:01-08:31 窗口轮询，由 Cloudflare Cron 传入）"
+        required: false
+        default: "once"
+        type: choice
+        options:
+          - once
+          - window
 
 permissions:
   contents: write
@@ -35,7 +39,7 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    # 预留足够时间覆盖周四 30 分钟窗口（07:55 预热至 08:31 结束约 36 分钟）
+    # 预留足够时间覆盖周四 30 分钟窗口（07:59 启动至 08:31 结束约 32 分钟）
     timeout-minutes: 45
 
     steps:
@@ -71,7 +75,7 @@ jobs:
           DISCORD_THREAD_ID: ${{ secrets.DISCORD_DAILY_THREAD_ID }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SCHEDULE_MODE: "auto"
+          SCHEDULE_MODE: ${{ inputs.schedule_mode || 'once' }}
           FORCE_TEST_COUNT: ${{ inputs.force_test_count || '0' }}
           IGNORE_ZH_GATE: ${{ inputs.ignore_zh_gate || 'false' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
@@ -107,7 +111,7 @@ jobs:
           PY
 
       - name: Upload rendered PNGs on manual dispatch
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.schedule_mode != 'window' }}
         uses: actions/upload-artifact@v4
         with:
           name: fc-daily-content-cards-${{ github.run_id }}
