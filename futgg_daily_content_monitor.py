@@ -979,7 +979,7 @@ EXTRACT_OBJ_DETAIL_JS = r"""
   const lines = (main.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
   let expiry = '';
   for (const line of lines.slice(0, 60)) {
-    if (/(?:^\d+\s*(?:天|小时)后到期|剩余\s*\d+|Expires|Ends in)/i.test(line) && line.length <= 36) {
+    if (/(?:^\d+\s*(?:年|个月|月|周|星期|天|小时|分钟)后到期|剩余\s*\d+|Expires|Ends in)/i.test(line) && line.length <= 36) {
       expiry = line;
       break;
     }
@@ -990,19 +990,19 @@ EXTRACT_OBJ_DETAIL_JS = r"""
     if (/进化|evo|badge|位置卓越|队徽/.test(s)) return 'evo';
     if (/\bsp\b|\bxp\b|赛季积分/.test(s)) return 'sp';
     if (/代币|token/.test(s)) return 'token';
-    if (/组合包|卡包|pack/.test(s)) return 'pack';
+    if (/组合包|卡包|挑选|pack|pick/.test(s)) return 'pack';
     if (/player|球员/.test(s)) return 'player';
     return 'pack';
   };
 
   const isRewardTextLine = (t) => {
     if (!t || t.length < 2 || t.length > 52) return false;
-    if (/^(新|奖励|物品|卡包|代币|进化解锁|赛季积分|不可交易|查看|标记|完成|项目标|\d+\/\d+)$/.test(t)) return false;
+    if (/^(新|奖励|物品|卡包|组合包|球员挑选|代币|进化解锁|赛季积分|不可交易|查看|标记|完成|项目标|\d+\/\d+|Player\s*Pick|Pack)$/i.test(t)) return false;
     if (/到期|刷新|所有奖励都不可交易/.test(t)) return false;
-    return /(组合包|卡包|代币|赛季积分|\bSP\b|\bXP\b|进化|挑选|球衣|队徽|Badge|Fireworks|Trophy|Pack|Token|Award)/i.test(t);
+    return /(组合包|卡包|代币|赛季积分|\bSP\b|\bXP\b|进化|挑选|球衣|队徽|Badge|Fireworks|Trophy|Pack|Pick|Token|Award)/i.test(t);
   };
 
-  // 提取任务组奖励（位于顶部描述与 "到期" 之间的奖励卡/图标/文本）
+  // 提取任务组奖励（位于顶部描述与 "到期 / N 项目标" 之间的奖励卡/图标/文本）
   const groupRewards = [];
   const seenGroup = new Set();
   const pushGroupReward = (rname, rsrc, rkind) => {
@@ -1016,20 +1016,40 @@ EXTRACT_OBJ_DETAIL_JS = r"""
     });
   };
 
-  // 定位顶部主任务卡片中 "描述" 到 "到期" 之间的行
-  const descIdx = description ? lines.findIndex(l => l === description) : -1;
+  // 定位顶部主任务卡片中 "描述" 到 "到期 / N 项目标" 之间的行（兼容含 "1个月后到期" 或无到期时间的里程碑目标）
   const expIdx = expiry ? lines.findIndex(l => l === expiry) : -1;
-  if (descIdx >= 0 && expIdx > descIdx && expIdx - descIdx <= 14) {
-    const topSlice = lines.slice(descIdx + 1, expIdx);
+  const countIdx = lines.findIndex(l => /^\d+\s*项目标$/i.test(l));
+  const endIdx = expIdx >= 0 ? expIdx : countIdx;
+  let descIdx = -1;
+  if (description && endIdx > 0) {
+    for (let i = endIdx - 1; i >= 0; i--) {
+      if (lines[i] === description) {
+        descIdx = i;
+        break;
+      }
+    }
+  } else if (description) {
+    descIdx = lines.findIndex(l => l === description);
+  }
+  if (descIdx >= 0 && endIdx > descIdx && endIdx - descIdx <= 14) {
+    const topSlice = lines.slice(descIdx + 1, endIdx);
     const imgByAlt = {};
-    Array.from(main.querySelectorAll('img')).forEach((img) => {
+    const allMainImgs = Array.from(main.querySelectorAll('img')).filter(img => !img.closest('header, nav, footer'));
+    allMainImgs.forEach((img) => {
       const a = (img.alt || '').trim().toLowerCase();
-      if (a) imgByAlt[a] = img.currentSrc || img.src || '';
+      if (a && !imgByAlt[a]) imgByAlt[a] = img.currentSrc || img.src || '';
     });
     for (const t of topSlice) {
-      if (t === name || t === description || /^新$/.test(t)) continue;
+      if (t === name || t === description || /^新$/.test(t) || /^\d+\s*项目标$/i.test(t) || /到期/.test(t)) continue;
       if (t.length >= 2 && t.length <= 48) {
-        const src = imgByAlt[t.toLowerCase()] || '';
+        let src = imgByAlt[t.toLowerCase()] || '';
+        if (!src && /挑选|pick/i.test(t)) {
+          src = imgByAlt['球员挑选'] || imgByAlt['player pick'] || '';
+        } else if (!src && /组合包|卡包|pack/i.test(t)) {
+          const pImg = allMainImgs.find(img => /pack/i.test(img.currentSrc || img.src || '') && (img.alt || '').toLowerCase() === t.toLowerCase())
+            || allMainImgs.find(img => /pack/i.test(img.currentSrc || img.src || ''));
+          if (pImg) src = pImg.currentSrc || pImg.src || '';
+        }
         pushGroupReward(t, src, classifyReward(t, src));
       }
     }
@@ -1066,25 +1086,33 @@ EXTRACT_OBJ_DETAIL_JS = r"""
     const rowImgs = Array.from(row.querySelectorAll('img'));
     const rowLines = (row.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
 
-    // 优先收集行内中文化文本奖励（如 "冬季外卡普通队徽"、"25 PL Barclaysmen 代币"），并关联对应图标，避免英文 alt 与中文文本重复显示
+    // 优先收集行内中文化文本奖励（如 "冬季外卡普通队徽"、"25 PL Barclaysmen 代币"、"84+ 黄金球员挑选（4 选 1）"），并关联对应图标
     for (const rl of rowLines) {
       if (rl === sname || rl === sdesc) continue;
       if (isRewardTextLine(rl)) {
         const kind = classifyReward(rl, '');
+        const isPick = /挑选|pick/i.test(rl);
+        const isPack = /组合包|卡包|pack/i.test(rl);
         const matchedImg = rowImgs.find(img => {
           const a = (img.alt || '').trim();
-          return a && (a.toLowerCase() === rl.toLowerCase() || (kind === 'evo' && /badge|evo|队徽/i.test(a)));
+          const s = (img.currentSrc || img.src || '');
+          if (!a) return false;
+          if (a.toLowerCase() === rl.toLowerCase()) return true;
+          if (kind === 'evo' && /badge|evo|队徽/i.test(a)) return true;
+          if (isPick && (/^(?:球员挑选|Player\s*Pick)$/i.test(a) || /pick/i.test(s))) return true;
+          if (isPack && (/^(?:卡包|组合包|Pack)$/i.test(a) || /pack/i.test(s))) return true;
+          return false;
         }) || rowImgs.find(img => !(img.alt || '').trim());
         const src = matchedImg ? (matchedImg.currentSrc || matchedImg.src || '') : '';
         addSubRw(rl, src, kind);
       }
     }
 
-    // 再补齐行内未在文本中出现的官方奖励图（如球员头像、Trophy 等）
+    // 再补齐行内未在文本中出现的官方奖励图（如球员头像、Trophy 等），跳过 "球员挑选/卡包/物品" 等泛化 alt 避免重复行
     rowImgs.forEach((img) => {
       const alt = (img.alt || '').trim();
       const src = img.currentSrc || img.src || '';
-      if (!alt || /^(物品|卡包|奖励|代币|进化解锁)$/.test(alt)) return;
+      if (!alt || /^(物品|卡包|组合包|奖励|代币|进化解锁|球员挑选|Player\s*Pick|Pack|Reward)$/i.test(alt)) return;
       const kind = classifyReward(alt, src);
       // 若同行已有中文进化奖励，跳过重复的英文 Badge alt
       if (kind === 'evo' && !/[\u4e00-\u9fff]/.test(alt) && rwList.some(r => r.kind === 'evo' && /[\u4e00-\u9fff]/.test(r.name))) {
@@ -1242,11 +1270,11 @@ EXTRACT_EVO_DETAIL_JS = r"""
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const nextLine = lines[i + 1] || '';
-    if (!unlockExpiry && /^(提交截止|解锁截止|解锁|领取|Unlock)$/i.test(line) && nextLine && /(天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
+    if (!unlockExpiry && /^(提交截止|解锁截止|解锁|领取|Unlock)$/i.test(line) && nextLine && /(年|个月|月|周|星期|天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
       unlockExpiry = nextLine;
     } else if (!unlockExpiry && /(提交截止|解锁截止)[：:]\s*(.+)/.test(line)) {
       unlockExpiry = line.replace(/^(提交截止|解锁截止)[：:]\s*/, '').trim();
-    } else if (!completeExpiry && /^(到期|过期|Expires)$/i.test(line) && nextLine && /(天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
+    } else if (!completeExpiry && /^(到期|过期|Expires)$/i.test(line) && nextLine && /(年|个月|月|周|星期|天|小时|分钟|202\d|\d{1,2}\/\d{1,2})/.test(nextLine)) {
       completeExpiry = nextLine;
     } else if (!completeExpiry && /^(到期|过期)[：:]\s*(.+)/.test(line)) {
       completeExpiry = line.replace(/^(到期|过期)[：:]\s*/, '').trim();
