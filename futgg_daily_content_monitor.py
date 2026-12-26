@@ -282,6 +282,13 @@ def is_likely_player_name(text: str) -> bool:
     return all(re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ'’.]+$", t) for t in tokens)
 
 
+VANITY_OR_PROPER_REWARD_RE = re.compile(
+    r"\b(?:Tifo|Stadium|Theme|Badge|Kit|Ball|Banner|Choreo|Anthem|VIP|Emblem|Crest|"
+    r"Trophy|Award|Awards|Celebration|Fireworks|Background|FC\s*Pro|Esports|Barclaysmen|Ted\s*Lasso)\b",
+    re.I,
+)
+
+
 def is_untranslated_reward(rw: Any) -> bool:
     if isinstance(rw, dict):
         if rw.get("kind") == "player":
@@ -291,12 +298,15 @@ def is_untranslated_reward(rw: Any) -> bool:
         rw_name = str(rw or "").strip()
     if not rw_name or is_likely_player_name(rw_name):
         return False
+    # 豁免 EA 官方常保留英文的球场装饰/外观/电竞道具奖励（如 Stadium Background Tifo / Trophy / Award）
+    if VANITY_OR_PROPER_REWARD_RE.search(rw_name):
+        return False
     return is_untranslated_english(rw_name)
 
 
 def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[str]]:
     """
-    校验单个 SBC / 目标 / 进化 条目是否已完成简体中文化。
+    校验单个 SBC / 目标 / 进化 条目是否已完成简体中文化（核心结构字段 + 占比判定）。
     返回 (是否通过, 未通过原因列表)。
     """
     reasons: list[str] = []
@@ -318,25 +328,15 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
         if expiry and is_untranslated_english(expiry):
             reasons.append(f"有效期未中文化: {expiry}")
 
-        # 检查直接要求或子 SBC 要求
+        # 重点校验核心要求字段（奖励名豁免球员与专有道具）
         all_req_texts: list[str] = [str(r) for r in reqs]
         for sub in sub_sbcs:
             all_req_texts.extend(str(r) for r in (sub.get("requirements") or []))
-            for rw in sub.get("rewards") or []:
-                rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-                if is_untranslated_reward(rw):
-                    reasons.append(f"子SBC奖励未中文化: {rw_name[:36]}")
 
         for rt in all_req_texts:
             if is_untranslated_english(rt):
                 reasons.append(f"要求未中文化: {rt[:40]}")
 
-        for rw in rewards:
-            rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-            if is_untranslated_reward(rw):
-                reasons.append(f"奖励未中文化: {rw_name[:36]}")
-
-        # 整体至少要在描述/要求/有效期/奖励中出现中文（排除球员名纯英文的正常情况）
         combined = " ".join(
             [desc, expiry]
             + all_req_texts
@@ -355,7 +355,8 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
         if re.search(r"FC\s*Pro\s*Open|Top\s*500|eChampions\s*League", name, re.I):
             return True, []
 
-        if is_untranslated_english(name):
+        # 目标组名若为纯英文且描述也未中文化才拦截（兼容活动专名标题 + 中文描述）
+        if is_untranslated_english(name) and (not desc or is_untranslated_english(desc)):
             reasons.append(f"目标组名未中文化: {name[:36]}")
         if desc and is_untranslated_english(desc):
             reasons.append(f"目标描述未中文化: {desc[:40]}")
@@ -367,44 +368,48 @@ def validate_item_zh(category: str, item: dict[str, Any]) -> tuple[bool, list[st
             if is_untranslated_reward(rw):
                 reasons.append(f"组奖励未中文化: {rw_name[:36]}")
 
-        for sub in sub_objs:
-            sname = (sub.get("name") or "").strip()
-            sdesc = (sub.get("description") or "").strip()
-            if is_untranslated_english(sname):
-                reasons.append(f"子任务名未中文化: {sname[:36]}")
-            if sdesc and is_untranslated_english(sdesc):
-                reasons.append(f"子任务描述未中文化: {sdesc[:40]}")
-            for rw in sub.get("rewards") or []:
-                rw_name = rw.get("name", "") if isinstance(rw, dict) else str(rw)
-                if is_untranslated_reward(rw):
-                    reasons.append(f"子任务奖励未中文化: {rw_name[:36]}")
-
-        if not sub_objs:
-            reasons.append("未抓取到子任务列表")
+        # 子任务：豁免电竞战队等纯专名子任务标题及球场装饰类奖励，按子任务描述的中文占比（≥60%）判定
+        if sub_objs:
+            sdescs = [(sub.get("description") or "").strip() for sub in sub_objs if (sub.get("description") or "").strip()]
+            if sdescs:
+                zh_ok_cnt = sum(1 for sd in sdescs if not is_untranslated_english(sd))
+                if zh_ok_cnt / len(sdescs) < 0.6:
+                    reasons.append(f"子任务描述中文化比例不足 ({zh_ok_cnt}/{len(sdescs)})")
+        elif not desc and not group_rewards:
+            # 仅当既无子任务、也无描述和组奖励时才视为未抓全；单步目标（如「参加 3 场比赛」）正常放行
+            reasons.append("未抓取到目标详情")
 
     elif category == "evolutions":
         desc = (item.get("description") or "").strip()
         reqs = item.get("requirements") or []
         upgrades = item.get("upgrades") or []
 
-        if is_untranslated_english(name):
-            reasons.append(f"进化名未中文化: {name[:36]}")
-        if desc and is_untranslated_english(desc):
-            reasons.append(f"进化描述未中文化: {desc[:40]}")
-
+        req_has_cjk = False
         for req in reqs:
             k = (req.get("label") or "").strip()
             v = (req.get("value") or "").strip()
+            if has_cjk(k + " " + v):
+                req_has_cjk = True
             if is_untranslated_english(k) or is_untranslated_english(v):
                 reasons.append(f"球员要求未中文化: {k} {v}")
 
+        upg_has_cjk = False
         for upg in upgrades:
             label = (upg.get("label") or "").strip()
+            if has_cjk(label):
+                upg_has_cjk = True
             if is_untranslated_english(label):
                 reasons.append(f"升级项/比赛风格未中文化: {label[:36]}")
 
         if not upgrades:
             reasons.append("未抓取到进化升级项")
+
+        # 若球员要求与升级项目均已中文化，即使 EA 漏翻进化名/描述（如 Luiz Legacy）也放行；仅当核心结构也无中文时才拦截
+        if not (req_has_cjk or upg_has_cjk):
+            if is_untranslated_english(name):
+                reasons.append(f"进化名未中文化: {name[:36]}")
+            if desc and is_untranslated_english(desc):
+                reasons.append(f"进化描述未中文化: {desc[:40]}")
 
     return len(reasons) == 0, reasons
 
@@ -2816,12 +2821,33 @@ def send_discord_images(png_paths: list[Path], header_text: str) -> None:
 # ==============================================================================
 # 单轮巡检核心逻辑
 # ==============================================================================
+def item_has_core_cjk(item: dict[str, Any]) -> bool:
+    parts = [
+        str(item.get("name") or ""),
+        str(item.get("description") or ""),
+        str(item.get("expiry") or ""),
+    ]
+    for r in (item.get("requirements") or []):
+        parts.append(str(r.get("label", "")) + str(r.get("value", "")) if isinstance(r, dict) else str(r))
+    for u in (item.get("upgrades") or []):
+        if isinstance(u, dict):
+            parts.append(str(u.get("label", "")))
+    for s in (item.get("sub_objectives") or []):
+        if isinstance(s, dict):
+            parts.append(str(s.get("description", "")))
+    for s in (item.get("sub_sbcs") or []):
+        if isinstance(s, dict):
+            parts.extend(str(x) for x in (s.get("requirements") or []))
+    return has_cjk(" ".join(parts))
+
+
 def run_single_poll(
     context: BrowserContext,
     page: Page,
     snapshot: dict[str, Any],
     img_cache: dict[str, str],
     ps_dict: dict[str, dict[str, str]],
+    allow_soft_gate: bool = False,
 ) -> dict[str, Any]:
     """
     执行一轮 EN/ZH 对比抓取与中文完整度校验。
@@ -2917,15 +2943,22 @@ def run_single_poll(
             save_snapshot(snapshot)
         return {"status": "no_diff", "counts": {c: 0 for c in extracted}, "issues": []}
 
-    # 执行严格中文完整度闸门校验
+    # 执行中文完整度闸门校验（窗口尾轮若核心中文占比 ≥70% 则触发 Soft Gate 自动降级放行）
+    soft_gate_issues: list[str] = []
     if not IGNORE_ZH_GATE:
         zh_ok, issues = check_batch_zh_readiness(en_slugs, zh_slugs, extracted, seen_slugs)
         if not zh_ok:
-            return {
-                "status": "zh_pending",
-                "counts": {c: len(v) for c, v in extracted.items()},
-                "issues": issues,
-            }
+            all_items = [it for cat in ("sbc", "objectives", "evolutions") for it in extracted.get(cat, [])]
+            cjk_ratio = (sum(1 for it in all_items if item_has_core_cjk(it)) / len(all_items)) if all_items else 0.0
+            if allow_soft_gate and cjk_ratio >= 0.7:
+                soft_gate_issues = issues
+                print(f"[WARN] 巡检窗口尾轮触发自动降级放行（核心中文占比 {cjk_ratio:.0%}），按原样出图推送: {issues[:5]}")
+            else:
+                return {
+                    "status": "zh_pending",
+                    "counts": {c: len(v) for c, v in extracted.items()},
+                    "issues": issues,
+                }
 
     # 全部中文就绪 -> 分模块渲染 V2.1 卡片并推送 Discord
     date_str = now_beijing().strftime("%Y/%m/%d")
@@ -2943,6 +2976,12 @@ def run_single_poll(
             f"{emoji} **FC内容更新 · {label}**（{date_str} · 共 {len(items)} {unit}，{len(pngs)} 张图）"
         )
         send_discord_images(pngs, header_text)
+
+    if soft_gate_issues:
+        note_lines = "\n".join(f"- {iss}" for iss in soft_gate_issues[:5])
+        send_discord_text(
+            f"ℹ️ **注：巡检窗口尾轮自动放行，个别官方暂无中文的词条已按原样展示：**\n{note_lines}"
+        )
 
     # 非测试模式更新快照
     if FORCE_TEST_COUNT == 0 and not DRY_RUN:
@@ -3029,7 +3068,15 @@ def main() -> int:
                         f"[INFO] 第 {rounds_run} 轮巡检开始 | "
                         f"英国时间 {tick_uk.strftime('%H:%M:%S %Z')} / 北京时间 {now_beijing().strftime('%H:%M:%S')}"
                     )
-                    last_result = run_single_poll(context, page, snapshot, img_cache, ps_dict)
+                    is_final_round = False
+                    if use_window and window is not None and rounds_run > 1:
+                        elapsed_now = max(0.0, (tick_uk - window["start"]).total_seconds())
+                        next_step_now = (int(elapsed_now // window["interval_sec"]) + 1) * window["interval_sec"]
+                        if window["start"] + timedelta(seconds=next_step_now) > window["end"]:
+                            is_final_round = True
+                    last_result = run_single_poll(
+                        context, page, snapshot, img_cache, ps_dict, allow_soft_gate=is_final_round
+                    )
                     status = last_result["status"]
                     print(f"[INFO] 第 {rounds_run} 轮结果: status={status}, counts={last_result['counts']}")
 
