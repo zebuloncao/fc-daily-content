@@ -69,6 +69,8 @@ NOTIFY_ON_NO_DIFF = os.getenv("NOTIFY_ON_NO_DIFF", "true").lower() in ("1", "tru
 MAX_SBC_PER_PAGE = 4
 MAX_OBJ_PER_PAGE = 4
 MAX_EVO_PER_PAGE = 2
+MAX_PLAYER_HERO_PER_PAGE = 2
+PLAYER_HERO_GRID_THRESHOLD = 6  # 子项 > 6 切换顶部上沿舒展 + 下方通栏双列网格；<= 6 保持默认左右分栏
 
 UK_TZ = ZoneInfo("Europe/London")
 BEIJING_TZ = timezone(timedelta(hours=8))
@@ -2346,10 +2348,201 @@ body {
 .upg-chip.ps-plus .cap-tag { color: #a16207; }
 .upg-chip.ps-base .cap-tag { color: #64748b; }
 .cap-ico { width: 10px; height: 10px; flex-shrink: 0; }
+
+/* 球员奖励专属大卡（1.1x 卡宽：256px 展台 / 232px 卡面，约占卡片内宽 39%） */
+.player-hero-card {
+  background: var(--card-bg);
+  border: 1px solid #d4dcd8;
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+.player-hero-split {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.player-card-stage {
+  background: radial-gradient(circle at 50% 35%, #2a3147 0%, #151923 72%, #10131b 100%);
+  border: 1px solid #2c3448;
+  border-radius: 13px;
+  padding: 12px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.player-card-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 100%, rgba(0, 210, 106, 0.12), transparent 55%);
+  pointer-events: none;
+}
+.player-card-stage img {
+  width: 100%;
+  max-width: 232px;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
+}
+.player-hero-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+.player-hero-card .card-title {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.player-hero-info.spacious {
+  justify-content: flex-start;
+  gap: 14px;
+  padding-top: 4px;
+}
+.player-hero-info.spacious .card-title {
+  font-size: 24px;
+  line-height: 1.25;
+}
+.player-hero-info.spacious .meta-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: -4px;
+}
+.player-hero-info.spacious .badge {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.player-hero-info.spacious .item-desc {
+  font-size: 14px;
+  line-height: 1.65;
+}
+.player-hero-info.spacious .group-reward-bar,
+.player-hero-info.spacious .group-reward-bar.inline-reward {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  margin-top: 0;
+}
+.player-hero-info.spacious .group-reward-label {
+  font-size: 13px;
+}
+.player-hero-info.spacious .reward-chips {
+  justify-content: flex-start;
+  gap: 7px;
+}
+.player-hero-info.spacious .reward-chip {
+  padding: 5px 11px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.reward-chip.compact {
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 5px;
+  gap: 4px;
+}
+.reward-chip.compact .reward-ico-img,
+.reward-chip.compact .reward-ico {
+  width: 14px;
+  height: 14px;
+}
+.req-chip.compact {
+  padding: 2.5px 6.5px;
+  font-size: 11px;
+  border-radius: 5px;
+  gap: 4px;
+}
+.reward-chips.left {
+  justify-content: flex-start;
+}
+.player-hero-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.player-hero-sub-row {
+  background: #ffffff;
+  border: 1px solid #e3e7e5;
+  border-radius: 8px;
+  padding: 6.5px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.player-hero-sub-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.player-hero-sub-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.player-hero-sub-desc {
+  font-size: 11px;
+  color: var(--ink-sub);
+  line-height: 1.35;
+}
+.full-width-sub-section {
+  background: #f8faf9;
+  border: 1px solid #e6ebe8;
+  border-radius: 11px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sub-grid-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.grid-sub-card {
+  background: #ffffff;
+  border: 1px solid #e3e7e5;
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.grid-sub-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
 """
 
 
-def render_reward_chip(rw: dict[str, Any], highlight: bool = False) -> str:
+def is_player_hero_item(category: str, item: dict[str, Any]) -> bool:
+    """判断 SBC / 目标的主图标是否为球员卡（用于置顶独立分页与大卡排版）。"""
+    return category in ("sbc", "objectives") and bool(
+        item.get("icon_is_player_card") and item.get("icon_data_uri")
+    )
+
+
+def render_reward_chip(rw: dict[str, Any], highlight: bool = False, compact: bool = False) -> str:
     kind = rw.get("kind") or "pack"
     name = html.escape(str(rw.get("name") or ""))
     icon_uri = rw.get("icon_data_uri") or ""
@@ -2357,8 +2550,12 @@ def render_reward_chip(rw: dict[str, Any], highlight: bool = False) -> str:
         ico_html = f'<img class="reward-ico-img" src="{icon_uri}" alt=""/>'
     else:
         ico_html = REWARD_FALLBACK_ICONS.get(kind, REWARD_FALLBACK_ICONS["pack"])
-    cls = "reward-chip group-hl" if highlight else "reward-chip"
-    return f'<span class="{cls}">{ico_html}{name}</span>'
+    classes = ["reward-chip"]
+    if highlight:
+        classes.append("group-hl")
+    if compact:
+        classes.append("compact")
+    return f'<span class="{" ".join(classes)}">{ico_html}{name}</span>'
 
 
 def render_sbc_card_html(item: dict[str, Any]) -> str:
@@ -2405,24 +2602,105 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
 
     sub_sbcs = item.get("sub_sbcs") or []
     reqs = item.get("requirements") or []
+
+    def _build_req_chips(req_list: list[str], compact: bool = False) -> str:
+        c_cls = " compact" if compact else ""
+        chips: list[str] = []
+        for rtxt in req_list:
+            if "积分" in rtxt or "Points" in rtxt:
+                pts_num = re.sub(r"\s*(?:球员积分|物品分数|Player\s*Points|Item\s*Points)\s*", "", rtxt, flags=re.I).strip()
+                chips.append(
+                    f'<span class="req-chip pts-chip{c_cls}">{pts_ico_html}{html.escape(pts_num)}</span>'
+                )
+            else:
+                chips.append(f'<span class="req-chip{c_cls}">{html.escape(rtxt)}</span>')
+        return "".join(chips)
+
+    # 球员卡专属大卡排版（<=6 左右默认分栏；>6 顶部上沿舒展 + 下方通栏双列网格）
+    if is_player_hero_item("sbc", item):
+        use_bottom_grid = len(sub_sbcs) > PLAYER_HERO_GRID_THRESHOLD
+        if use_bottom_grid:
+            grid_cards: list[str] = []
+            for sub in sub_sbcs:
+                sub_rw_html = "".join(render_reward_chip(r, compact=True) for r in (sub.get("rewards") or []))
+                sub_req_html = _build_req_chips(sub.get("requirements") or [], compact=True)
+                grid_cards.append(
+                    f'<div class="grid-sub-card">'
+                    f'<div class="grid-sub-top"><span class="player-hero-sub-name">{html.escape(sub.get("name", ""))}</span>'
+                    f'<div class="reward-chips">{sub_rw_html}</div></div>'
+                    f'<div class="req-chips">{sub_req_html}</div></div>'
+                )
+            badges_row_html = f'<div class="meta-badges-row">{"".join(badges)}</div>' if badges else ""
+            bottom_html = (
+                '<div class="full-width-sub-section">'
+                '<div class="section-micro-label"><span>要求</span></div>'
+                f'<div class="sub-grid-2col">{"".join(grid_cards)}</div></div>'
+            )
+            return f"""
+    <article class="player-hero-card">
+      <div class="player-hero-split">
+        <div class="player-card-stage">{icon_html}</div>
+        <div class="player-hero-info spacious">
+          <h2 class="card-title">{html.escape(item.get("name", ""))}</h2>
+          {badges_row_html}
+          {desc_html}
+          {reward_bar_html}
+        </div>
+      </div>
+      {bottom_html}
+    </article>
+    """
+        else:
+            if sub_sbcs:
+                sub_rows_h: list[str] = []
+                for sub in sub_sbcs:
+                    sub_rw_html = "".join(render_reward_chip(r, compact=True) for r in (sub.get("rewards") or []))
+                    sub_req_html = _build_req_chips(sub.get("requirements") or [], compact=True)
+                    sub_rows_h.append(
+                        f'<div class="player-hero-sub-row">'
+                        f'<div class="player-hero-sub-top"><span class="player-hero-sub-name">{html.escape(sub.get("name", ""))}</span>'
+                        f'<div class="reward-chips">{sub_rw_html}</div></div>'
+                        f'<div class="req-chips">{sub_req_html}</div></div>'
+                    )
+                req_box_h = (
+                    '<div class="sbc-req-box">'
+                    '<div class="section-micro-label"><span>要求</span></div>'
+                    f'<div class="player-hero-sub-list">{"".join(sub_rows_h)}</div></div>'
+                )
+            else:
+                req_chips_html = _build_req_chips(reqs, compact=False)
+                req_box_h = (
+                    '<div class="sbc-req-box">'
+                    '<div class="section-micro-label"><span>要求</span></div>'
+                    f'<div class="req-chips">{req_chips_html}</div></div>'
+                ) if req_chips_html else ""
+            return f"""
+    <article class="player-hero-card">
+      <div class="player-hero-split">
+        <div class="player-card-stage">{icon_html}</div>
+        <div class="player-hero-info">
+          <div class="card-head-line">
+            <h2 class="card-title">{html.escape(item.get("name", ""))}</h2>
+            <div class="meta-badges">{"".join(badges)}</div>
+          </div>
+          {desc_html}
+          {reward_bar_html}
+          {req_box_h}
+        </div>
+      </div>
+    </article>
+    """
+
     if sub_sbcs:
         sub_rows: list[str] = []
         for sub in sub_sbcs:
             sub_rw_html = "".join(render_reward_chip(r) for r in (sub.get("rewards") or []))
-            sub_req_chips = []
-            for rtxt in sub.get("requirements") or []:
-                if "积分" in rtxt or "Points" in rtxt:
-                    pts_num = re.sub(r"\s*(?:球员积分|物品分数|Player\s*Points|Item\s*Points)\s*", "", rtxt, flags=re.I).strip()
-                    sub_req_chips.append(
-                        f'<span class="req-chip pts-chip">{pts_ico_html}{html.escape(pts_num)}</span>'
-                    )
-                else:
-                    sub_req_chips.append(f'<span class="req-chip">{html.escape(rtxt)}</span>')
+            sub_req_html = _build_req_chips(sub.get("requirements") or [], compact=False)
             sub_rows.append(
                 f'<div class="sub-sbc-row">'
                 f'<div class="sub-sbc-top"><span class="sub-sbc-name">{html.escape(sub.get("name", ""))}</span>'
                 f'<div class="reward-chips">{sub_rw_html}</div></div>'
-                f'<div class="req-chips">{"".join(sub_req_chips)}</div></div>'
+                f'<div class="req-chips">{sub_req_html}</div></div>'
             )
         req_box_html = (
             '<div class="sbc-req-box">'
@@ -2430,20 +2708,12 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
             f'<div class="sub-sbc-list">{"".join(sub_rows)}</div></div>'
         )
     else:
-        req_chips = []
-        for rtxt in reqs:
-            if "积分" in rtxt or "Points" in rtxt:
-                pts_num = re.sub(r"\s*(?:球员积分|物品分数|Player\s*Points|Item\s*Points)\s*", "", rtxt, flags=re.I).strip()
-                req_chips.append(
-                    f'<span class="req-chip pts-chip">{pts_ico_html}{html.escape(pts_num)}</span>'
-                )
-            else:
-                req_chips.append(f'<span class="req-chip">{html.escape(rtxt)}</span>')
+        req_chips_html = _build_req_chips(reqs, compact=False)
         req_box_html = (
             '<div class="sbc-req-box">'
             '<div class="section-micro-label"><span>要求</span></div>'
-            f'<div class="req-chips">{"".join(req_chips)}</div></div>'
-        ) if req_chips else ""
+            f'<div class="req-chips">{req_chips_html}</div></div>'
+        ) if req_chips_html else ""
 
     return f"""
     <article class="item-card">
@@ -2491,8 +2761,84 @@ def render_obj_card_html(item: dict[str, Any]) -> str:
             f'<div class="reward-chips">{chips}</div></div>'
         )
 
+    sub_objs = item.get("sub_objectives") or []
+
+    # 球员卡专属大卡排版（<=6 左右默认分栏；>6 顶部上沿舒展 + 下方通栏双列网格）
+    if is_player_hero_item("objectives", item):
+        use_bottom_grid = len(sub_objs) > PLAYER_HERO_GRID_THRESHOLD
+        if use_bottom_grid:
+            grid_cards: list[str] = []
+            for sub in sub_objs:
+                rw_chips = "".join(render_reward_chip(r, compact=True) for r in (sub.get("rewards") or []))
+                rw_row = f'<div class="reward-chips left">{rw_chips}</div>' if rw_chips else ""
+                sub_desc = (
+                    f'<div class="player-hero-sub-desc">{html.escape(sub.get("description", ""))}</div>'
+                    if sub.get("description")
+                    else ""
+                )
+                grid_cards.append(
+                    f'<div class="grid-sub-card">'
+                    f'<div class="grid-sub-top"><span class="player-hero-sub-name">{html.escape(sub.get("name", ""))}</span></div>'
+                    f'{sub_desc}'
+                    f'{rw_row}</div>'
+                )
+            badges_row_html = f'<div class="meta-badges-row">{expiry_html}</div>' if expiry_html else ""
+            bottom_html = (
+                '<div class="full-width-sub-section">'
+                f'<div class="sub-grid-2col">{"".join(grid_cards)}</div></div>'
+            )
+            return f"""
+    <article class="player-hero-card">
+      <div class="player-hero-split">
+        <div class="player-card-stage">{icon_html}</div>
+        <div class="player-hero-info spacious">
+          <h2 class="card-title">{html.escape(item.get("name", ""))}</h2>
+          {badges_row_html}
+          {desc_html}
+          {group_rw_html}
+        </div>
+      </div>
+      {bottom_html}
+    </article>
+    """
+        else:
+            sub_rows_h: list[str] = []
+            for sub in sub_objs:
+                rw_chips = "".join(render_reward_chip(r, compact=True) for r in (sub.get("rewards") or []))
+                sub_desc = (
+                    f'<div class="player-hero-sub-desc">{html.escape(sub.get("description", ""))}</div>'
+                    if sub.get("description")
+                    else ""
+                )
+                sub_rows_h.append(
+                    f'<div class="player-hero-sub-row">'
+                    f'<div class="player-hero-sub-top"><span class="player-hero-sub-name">{html.escape(sub.get("name", ""))}</span>'
+                    f'<div class="reward-chips">{rw_chips}</div></div>'
+                    f'{sub_desc}</div>'
+                )
+            sub_box_h = (
+                '<div class="sbc-req-box">'
+                f'<div class="player-hero-sub-list">{"".join(sub_rows_h)}</div></div>'
+            ) if sub_rows_h else ""
+            return f"""
+    <article class="player-hero-card">
+      <div class="player-hero-split">
+        <div class="player-card-stage">{icon_html}</div>
+        <div class="player-hero-info">
+          <div class="card-head-line">
+            <h2 class="card-title">{html.escape(item.get("name", ""))}</h2>
+            <div class="meta-badges">{expiry_html}</div>
+          </div>
+          {desc_html}
+          {group_rw_html}
+          {sub_box_h}
+        </div>
+      </div>
+    </article>
+    """
+
     sub_rows: list[str] = []
-    for sub in item.get("sub_objectives") or []:
+    for sub in sub_objs:
         rw_chips = "".join(render_reward_chip(r) for r in (sub.get("rewards") or []))
         sub_rows.append(
             f'<div class="sub-obj-row">'
@@ -2694,14 +3040,26 @@ def render_module_pngs(
     }[category]
     logo_uri = get_logo_data_uri()
     total_count = len(items)
-    total_pages = math.ceil(total_count / per_page)
+
+    # 球员卡主图标条目独立分页置前（单页最多 2 个），普通条目紧随其后分页；表头计数与总页码统一合并
+    if category in ("sbc", "objectives"):
+        player_items = [it for it in items if is_player_hero_item(category, it)]
+        normal_items = [it for it in items if not is_player_hero_item(category, it)]
+        pages: list[list[dict[str, Any]]] = []
+        for i in range(0, len(player_items), MAX_PLAYER_HERO_PER_PAGE):
+            pages.append(player_items[i : i + MAX_PLAYER_HERO_PER_PAGE])
+        for i in range(0, len(normal_items), per_page):
+            pages.append(normal_items[i : i + per_page])
+    else:
+        pages = [items[i : i + per_page] for i in range(0, len(items), per_page)]
+
+    total_pages = len(pages)
     png_paths: list[Path] = []
 
     render_page = context.new_page()
     render_page.set_viewport_size({"width": 720, "height": 1400})
     try:
-        for idx in range(total_pages):
-            chunk = items[idx * per_page : (idx + 1) * per_page]
+        for idx, chunk in enumerate(pages):
             page_html = build_module_page_html(
                 category=category,
                 items=chunk,
@@ -2964,6 +3322,15 @@ def run_single_poll(
                     "counts": {c: len(v) for c, v in extracted.items()},
                     "issues": issues,
                 }
+
+    # 球员卡奖励条目排在各自模块之前（与图片分页顺序、纯文本汇总清单保持严格一致）
+    for cat in ("sbc", "objectives"):
+        if extracted.get(cat):
+            extracted[cat] = [
+                it for it in extracted[cat] if is_player_hero_item(cat, it)
+            ] + [
+                it for it in extracted[cat] if not is_player_hero_item(cat, it)
+            ]
 
     # 全部中文就绪 -> 分模块渲染 V2.1 卡片并推送 Discord
     date_str = now_beijing().strftime("%Y/%m/%d")
