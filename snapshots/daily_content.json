@@ -47,6 +47,18 @@
     "sbc/upgrades/27-338-1-of-3-86-base-or-ultimate-scream-hero-player-pick": {
       "name": "86+ 基础或 Ultimate Scream 英雄球员 3 选 1",
       "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "sbc/players/27-334-jules-kounde": {
+      "name": "Jules Koundé",
+      "first_seen_at": "2026-12-28T02:07:20+08:00"
+    },
+    "sbc/players/27-333-claudio-marchisio": {
+      "name": "Claudio Marchisio",
+      "first_seen_at": "2026-12-28T02:07:20+08:00"
+    },
+    "sbc/challenges/27-340-winter-wildcards-challenge-4": {
+      "name": "冬季外卡挑战 4",
+      "first_seen_at": "2026-12-28T02:07:20+08:00"
     }
   },
   "objectives": {
@@ -73,6 +85,10 @@
     "objectives/fc-pro/321-fc-pro-bonus": {
       "name": "FC Pro 奖励",
       "first_seen_at": "2026-12-27T02:13:34+08:00"
+    },
+    "objectives/campaigns/323-winter-wildcards-evolution-boost": {
+      "name": "冬季外卡进化提升",
+      "first_seen_at": "2026-12-28T02:07:20+08:00"
     }
   },
   "evolutions": {
@@ -111,7 +127,16 @@
       "name": "金星战士",
       "first_seen_at": "2026-12-27T02:13:34+08:00",
       "skipped_cosmetic": true
+    },
+    "evolutions/2787-intercept": {
+      "name": "拦截+",
+      "first_seen_at": "2026-12-28T02:07:20+08:00"
+    },
+    "evolutions/2786-winter-wildcards-premium-badge": {
+      "name": "Winter Wildcards Premium Badge",
+      "first_seen_at": "2026-12-28T02:07:20+08:00",
+      "skipped_cosmetic": true
     }
   },
-  "updated_at": "2026-12-27T02:13:34+08:00"
+  "updated_at": "2026-12-28T02:07:20+08:00"
 }
