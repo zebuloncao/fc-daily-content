@@ -2154,6 +2154,7 @@ body {
 .badge-free { background: var(--green-soft); color: var(--green-deep); border: 1px solid var(--green-line); }
 .badge-coin { background: #fefce8; color: #a16207; border: 1px solid #fde047; font-family: "JetBrains Mono", "Noto Sans SC", sans-serif; }
 .badge-point { background: #f0fdf4; color: #15803d; border: 1px solid #86efac; font-family: "JetBrains Mono", "Noto Sans SC", sans-serif; }
+.badge-total-pts { background: #f0fdfa; color: #0f172a; border: 1px solid #99f6e4; font-family: "JetBrains Mono", "Noto Sans SC", sans-serif; font-weight: 800; }
 .item-desc { font-size: 13px; line-height: 1.48; color: var(--ink-sub); }
 
 .group-reward-bar {
@@ -2558,6 +2559,27 @@ def render_reward_chip(rw: dict[str, Any], highlight: bool = False, compact: boo
     return f'<span class="{" ".join(classes)}">{ico_html}{name}</span>'
 
 
+def _calc_sbc_total_points(sub_sbcs: list[dict[str, Any]]) -> int | None:
+    """当 SBC 含 >=2 个子挑战且每个子挑战均包含球员积分要求时，返回所有子挑战积分总和；否则返回 None。"""
+    if len(sub_sbcs) < 2:
+        return None
+    total = 0
+    for sub in sub_sbcs:
+        sub_pts: int | None = None
+        for rtxt in sub.get("requirements") or []:
+            if "积分" in rtxt or "Points" in rtxt or "points" in rtxt:
+                m = re.search(r"([\d,]+)", rtxt)
+                if m:
+                    val = int(m.group(1).replace(",", ""))
+                    if val > 0:
+                        sub_pts = val
+                        break
+        if sub_pts is None:
+            return None
+        total += sub_pts
+    return total if total > 0 else None
+
+
 def render_sbc_card_html(item: dict[str, Any]) -> str:
     icon_uri = item.get("icon_data_uri") or ""
     icon_html = (
@@ -2566,7 +2588,22 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
         else '<span style="font-weight:900;font-size:13px;">SBC</span>'
     )
 
+    pts_ico_uri = item.get("pts_icon_data_uri") or ""
+    pts_ico_svg = item.get("pts_icon_svg") or ""
+    if pts_ico_uri:
+        pts_ico_html = f'<span class="pts-ico"><img src="{pts_ico_uri}" alt=""/></span>'
+    elif pts_ico_svg and pts_ico_svg.strip().startswith("<svg"):
+        pts_ico_html = f'<span class="pts-ico">{pts_ico_svg}</span>'
+    else:
+        pts_ico_html = PTS_ICON_HTML
+
+    sub_sbcs = item.get("sub_sbcs") or []
+    reqs = item.get("requirements") or []
+    total_pts = _calc_sbc_total_points(sub_sbcs)
+
     badges: list[str] = []
+    if total_pts is not None:
+        badges.append(f'<span class="badge badge-total-pts">{pts_ico_html}{total_pts:,}</span>')
     if item.get("expiry"):
         badges.append(f'<span class="badge badge-expiry">⏱ {html.escape(item["expiry"])}</span>')
     if item.get("repeatable"):
@@ -2591,17 +2628,7 @@ def render_sbc_card_html(item: dict[str, Any]) -> str:
             f'<div class="reward-chips">{chips}</div></div>'
         )
 
-    pts_ico_uri = item.get("pts_icon_data_uri") or ""
-    pts_ico_svg = item.get("pts_icon_svg") or ""
-    if pts_ico_uri:
-        pts_ico_html = f'<span class="pts-ico"><img src="{pts_ico_uri}" alt=""/></span>'
-    elif pts_ico_svg and pts_ico_svg.strip().startswith("<svg"):
-        pts_ico_html = f'<span class="pts-ico">{pts_ico_svg}</span>'
-    else:
-        pts_ico_html = PTS_ICON_HTML
 
-    sub_sbcs = item.get("sub_sbcs") or []
-    reqs = item.get("requirements") or []
 
     def _build_req_chips(req_list: list[str], compact: bool = False) -> str:
         c_cls = " compact" if compact else ""
