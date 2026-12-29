@@ -67,6 +67,18 @@
     "sbc/upgrades/27-323-1-of-4-80-gold-player-pick": {
       "name": "80+ 黄金球员 4 选 1",
       "first_seen_at": "2026-12-29T02:07:17+08:00"
+    },
+    "sbc/players/27-335-thierno-barry": {
+      "name": "Thierno Barry",
+      "first_seen_at": "2026-12-30T02:07:16+08:00"
+    },
+    "sbc/upgrades/27-302-3-of-10-80-gold-player-pick": {
+      "name": "80+ 黄金球员挑选 10 选 3",
+      "first_seen_at": "2026-12-30T02:07:16+08:00"
+    },
+    "sbc/upgrades/27-288-uefa-rttk-star-performer-upgrade": {
+      "name": "UEFA 淘汰赛之路与璀璨明星升级",
+      "first_seen_at": "2026-12-30T02:07:16+08:00"
     }
   },
   "objectives": {
@@ -152,7 +164,11 @@
     "evolutions/2788-frost-layer": {
       "name": "冰霜层",
       "first_seen_at": "2026-12-29T02:07:17+08:00"
+    },
+    "evolutions/2789-glacier-cannon": {
+      "name": "冰川重炮",
+      "first_seen_at": "2026-12-30T02:07:16+08:00"
     }
   },
-  "updated_at": "2026-12-29T02:07:17+08:00"
+  "updated_at": "2026-12-30T02:07:16+08:00"
 }
