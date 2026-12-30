@@ -79,6 +79,14 @@
     "sbc/upgrades/27-288-uefa-rttk-star-performer-upgrade": {
       "name": "UEFA 淘汰赛之路与璀璨明星升级",
       "first_seen_at": "2026-12-30T02:07:16+08:00"
+    },
+    "sbc/players/27-350-victor-munoz": {
+      "name": "Víctor Muñoz",
+      "first_seen_at": "2026-12-31T02:07:13+08:00"
+    },
+    "sbc/challenges/27-329-winter-wildcards-challenge-5": {
+      "name": "冬季外卡挑战 5",
+      "first_seen_at": "2026-12-31T02:07:13+08:00"
     }
   },
   "objectives": {
@@ -113,6 +121,10 @@
     "objectives/campaigns/301-snowy-showoff": {
       "name": "雪地炫技",
       "first_seen_at": "2026-12-29T02:07:17+08:00"
+    },
+    "objectives/campaigns/302-snowball-brawl": {
+      "name": "雪球大乱斗",
+      "first_seen_at": "2026-12-31T02:07:13+08:00"
     }
   },
   "evolutions": {
@@ -170,5 +182,5 @@
       "first_seen_at": "2026-12-30T02:07:16+08:00"
     }
   },
-  "updated_at": "2026-12-30T02:07:16+08:00"
+  "updated_at": "2026-12-31T02:07:13+08:00"
 }
