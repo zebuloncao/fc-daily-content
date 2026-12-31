@@ -125,6 +125,10 @@
     "objectives/campaigns/302-snowball-brawl": {
       "name": "雪球大乱斗",
       "first_seen_at": "2026-12-31T02:07:13+08:00"
+    },
+    "objectives/seasonal/300-the-citizens-breakthrough": {
+      "name": "公民突破",
+      "first_seen_at": "2026-12-31T16:11:08+08:00"
     }
   },
   "evolutions": {
@@ -182,5 +186,5 @@
       "first_seen_at": "2026-12-30T02:07:16+08:00"
     }
   },
-  "updated_at": "2026-12-31T02:07:13+08:00"
+  "updated_at": "2026-12-31T16:11:08+08:00"
 }
