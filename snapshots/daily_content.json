@@ -87,6 +87,18 @@
     "sbc/challenges/27-329-winter-wildcards-challenge-5": {
       "name": "冬季外卡挑战 5",
       "first_seen_at": "2026-12-31T02:07:13+08:00"
+    },
+    "sbc/players/27-351-james-rodriguez": {
+      "name": "James Rodríguez",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "sbc/upgrades/27-303-tradeable-3x-85-upgrade": {
+      "name": "可交易的 3 名 85+ 球员升级",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "sbc/challenges/27-327-marquee-matchups": {
+      "name": "重大比赛",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
     }
   },
   "objectives": {
@@ -129,6 +141,22 @@
     "objectives/seasonal/300-the-citizens-breakthrough": {
       "name": "公民突破",
       "first_seen_at": "2026-12-31T16:11:08+08:00"
+    },
+    "objectives/seasonal/207-season-3-sp-chase": {
+      "name": "第 3 赛季赛季积分冲刺",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "objectives/seasonal/216-weekly-rush-points": {
+      "name": "每周 Rush 积分",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "objectives/seasonal/224-daily-objectives": {
+      "name": "每日目标",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "objectives/seasonal/231-weekly-objectives": {
+      "name": "每周目标",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
     }
   },
   "evolutions": {
@@ -184,7 +212,11 @@
     "evolutions/2789-glacier-cannon": {
       "name": "冰川重炮",
       "first_seen_at": "2026-12-30T02:07:16+08:00"
+    },
+    "evolutions/2790-ice-cold-finisher": {
+      "name": "冷若冰霜终结者",
+      "first_seen_at": "2027-01-01T02:07:24+08:00"
     }
   },
-  "updated_at": "2026-12-31T16:11:08+08:00"
+  "updated_at": "2027-01-01T02:07:24+08:00"
 }
