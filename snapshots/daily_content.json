@@ -99,6 +99,22 @@
     "sbc/challenges/27-327-marquee-matchups": {
       "name": "重大比赛",
       "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "sbc/players/27-346-fermin-lopez": {
+      "name": "Fermín López",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "sbc/players/27-344-derry-scherhant": {
+      "name": "Derry Scherhant",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "sbc/upgrades/27-286-83-totw-1-16-upgrade": {
+      "name": "83+ TOTW 1-16 升级",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "sbc/challenges/27-331-new-years-day-challenge": {
+      "name": "元旦挑战",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
     }
   },
   "objectives": {
@@ -157,6 +173,18 @@
     "objectives/seasonal/231-weekly-objectives": {
       "name": "每周目标",
       "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "objectives/campaigns/299-ultimate-gauntlet-7": {
+      "name": "终极试炼 7",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "objectives/campaigns/306-league-titans": {
+      "name": "联赛泰坦",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "objectives/campaigns/330-formation-champions-objective": {
+      "name": "阵型冠军目标",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
     }
   },
   "evolutions": {
@@ -216,7 +244,15 @@
     "evolutions/2790-ice-cold-finisher": {
       "name": "冷若冰霜终结者",
       "first_seen_at": "2027-01-01T02:07:24+08:00"
+    },
+    "evolutions/2792-second-wind": {
+      "name": "Second Wind",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "evolutions/2791-hot-streak": {
+      "name": "火热连胜",
+      "first_seen_at": "2027-01-02T02:07:34+08:00"
     }
   },
-  "updated_at": "2027-01-01T02:07:24+08:00"
+  "updated_at": "2027-01-02T02:07:34+08:00"
 }
