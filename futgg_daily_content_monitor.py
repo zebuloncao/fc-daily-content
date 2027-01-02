@@ -4,10 +4,10 @@ FUT.GG 每日内容上新 (FC内容更新 · SBC / 目标 / 进化) 自动监控
 
 核心特性：
 1. 英国当地时间（Europe/London，自动适配冬令时 GMT / 夏令时 BST）精准窗口轮询：
-   - 每日下午窗口：英国时间 18:01 - 18:17，每 2 分钟轮询一次；
+   - 每日下午窗口：英国时间 18:01 - 18:11，每 2 分钟轮询一次（共 6 轮）；
    - 每周四上午窗口：英国时间 08:01 - 08:31，每 5 分钟轮询一次；
    - 搭配 GitHub Actions 双小时 UTC Cron（55 16,17 * * * 与 55 6,7 * * 4），非目标季节触发自动静默退出，
-     目标窗口内保持单浏览器实例精准踩点轮询，彻底消除 GitHub Cron 调度抖动。
+     目标窗口内每轮新建独立浏览器上下文并禁用缓存精准踩点轮询，彻底消除缓存复用与调度抖动。
 2. 严格全量中文就绪闸门（Chinese-Only Completeness Gate）：
    - 同时对照英文版 (/whats-new/) 与简体中文版 (/zh-cn/whats-new/)，确保当次上新的所有 SBC、目标、进化
      条目均已在中文区收录，且详情页描述、要求、子任务、奖励、进化升级项与官方简中比赛风格均完成中文化后，
@@ -1876,18 +1876,39 @@ def load_playstyles_dict(page: Page) -> dict[str, dict[str, str]]:
         return {}
 
 
+def _append_cache_buster(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    query_pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query_pairs = [(k, v) for k, v in query_pairs if k != "_ts"]
+    query_pairs.append(("_ts", str(int(time.time()))))
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query_pairs), parsed.fragment)
+    )
+
+
 def scrape_whats_new(page: Page, url: str) -> dict[str, list[dict[str, str]]]:
-    page.goto(url, wait_until="domcontentloaded", timeout=45000)
+    req_url = _append_cache_buster(url)
+    resp = page.goto(req_url, wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(1800)
     page.evaluate(CLEAN_OVERLAYS_JS)
     data = page.evaluate(EXTRACT_WHATS_NEW_JS)
-    if not isinstance(data, dict):
-        return {"sbc": [], "objectives": [], "evolutions": []}
-    return {
-        "sbc": data.get("sbc") or [],
-        "objectives": data.get("objectives") or [],
-        "evolutions": data.get("evolutions") or [],
+    result = {
+        "sbc": (data.get("sbc") or []) if isinstance(data, dict) else [],
+        "objectives": (data.get("objectives") or []) if isinstance(data, dict) else [],
+        "evolutions": (data.get("evolutions") or []) if isinstance(data, dict) else [],
     }
+    headers = resp.headers if resp else {}
+    first_sbc = result["sbc"][0]["slug"] if result["sbc"] else "-"
+    first_obj = result["objectives"][0]["slug"] if result["objectives"] else "-"
+    first_evo = result["evolutions"][0]["slug"] if result["evolutions"] else "-"
+    print(
+        f"[DEBUG] 抓取 {req_url} | HTTP={resp.status if resp else None} "
+        f"cf_cache={headers.get('cf-cache-status', '-')} age={headers.get('age', '-')} "
+        f"date={headers.get('date', '-')} | "
+        f"total={{'sbc': {len(result['sbc'])}, 'obj': {len(result['objectives'])}, 'evo': {len(result['evolutions'])}}} | "
+        f"first=({first_sbc}, {first_obj}, {first_evo})"
+    )
+    return result
 
 
 def normalize_reward_label(name: str, kind: str) -> tuple[str, str]:
@@ -3465,20 +3486,28 @@ def main() -> int:
                 headless=True,
                 args=["--no-sandbox", "--disable-dev-shm-usage"],
             )
-            context = browser.new_context(
-                viewport={"width": 1440, "height": 900},
-                device_scale_factor=2,
-                locale="zh-CN",
-                user_agent=(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/131.0.0.0 Safari/537.36"
-                ),
-            )
-            context.route("**/*", block_ads_route)
-            page = context.new_page()
+
+            def _create_fresh_context() -> BrowserContext:
+                ctx = browser.new_context(
+                    viewport={"width": 1440, "height": 900},
+                    device_scale_factor=2,
+                    locale="zh-CN",
+                    user_agent=(
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/131.0.0.0 Safari/537.36"
+                    ),
+                )
+                ctx.route("**/*", block_ads_route)
+                return ctx
+
             img_cache: dict[str, str] = {}
-            ps_dict = load_playstyles_dict(page)
+            init_ctx = _create_fresh_context()
+            try:
+                init_page = init_ctx.new_page()
+                ps_dict = load_playstyles_dict(init_page)
+            finally:
+                init_ctx.close()
 
             try:
                 while True:
@@ -3494,9 +3523,20 @@ def main() -> int:
                         next_step_now = (int(elapsed_now // window["interval_sec"]) + 1) * window["interval_sec"]
                         if window["start"] + timedelta(seconds=next_step_now) > window["end"]:
                             is_final_round = True
-                    last_result = run_single_poll(
-                        context, page, snapshot, img_cache, ps_dict, allow_soft_gate=is_final_round
-                    )
+
+                    # 每轮使用全新 BrowserContext + CDP 禁缓存，彻底杜绝跨轮缓存复用
+                    poll_ctx = _create_fresh_context()
+                    try:
+                        poll_page = poll_ctx.new_page()
+                        cdp = poll_ctx.new_cdp_session(poll_page)
+                        cdp.send("Network.enable")
+                        cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+                        last_result = run_single_poll(
+                            poll_ctx, poll_page, snapshot, img_cache, ps_dict, allow_soft_gate=is_final_round
+                        )
+                    finally:
+                        poll_ctx.close()
+
                     status = last_result["status"]
                     print(f"[INFO] 第 {rounds_run} 轮结果: status={status}, counts={last_result['counts']}")
 
