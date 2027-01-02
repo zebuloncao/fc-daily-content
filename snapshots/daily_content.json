@@ -115,6 +115,10 @@
     "sbc/challenges/27-331-new-years-day-challenge": {
       "name": "元旦挑战",
       "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "sbc/players/27-347-evanilson": {
+      "name": "Evanilson",
+      "first_seen_at": "2027-01-03T02:12:13+08:00"
     }
   },
   "objectives": {
@@ -185,6 +189,10 @@
     "objectives/campaigns/330-formation-champions-objective": {
       "name": "阵型冠军目标",
       "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "objectives/campaigns/324-unstoppable-pace": {
+      "name": "势不可挡的速度",
+      "first_seen_at": "2027-01-03T02:12:13+08:00"
     }
   },
   "evolutions": {
@@ -252,7 +260,31 @@
     "evolutions/2791-hot-streak": {
       "name": "火热连胜",
       "first_seen_at": "2027-01-02T02:07:34+08:00"
+    },
+    "evolutions/2793-unbeaten-run": {
+      "name": "不败战绩",
+      "first_seen_at": "2027-01-03T02:12:13+08:00"
+    },
+    "evolutions/2797-red-fire": {
+      "name": "赤焰",
+      "first_seen_at": "2027-01-03T02:12:13+08:00",
+      "skipped_cosmetic": true
+    },
+    "evolutions/2796-red-classic-arrow-spin": {
+      "name": "红色经典箭头旋转",
+      "first_seen_at": "2027-01-03T02:12:13+08:00",
+      "skipped_cosmetic": true
+    },
+    "evolutions/2795-running-riot-premium-badge": {
+      "name": "Running Riot Premium Badge",
+      "first_seen_at": "2027-01-03T02:12:13+08:00",
+      "skipped_cosmetic": true
+    },
+    "evolutions/2794-running-riot-regular-badge": {
+      "name": "Running Riot Regular Badge",
+      "first_seen_at": "2027-01-03T02:12:13+08:00",
+      "skipped_cosmetic": true
     }
   },
-  "updated_at": "2027-01-02T02:07:34+08:00"
+  "updated_at": "2027-01-03T02:12:13+08:00"
 }
